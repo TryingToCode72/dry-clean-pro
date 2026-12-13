@@ -28,6 +28,8 @@ public static class Theme
     public static readonly Font H2 = new(FontName, 12.5f, FontStyle.Bold);
     public static readonly Font Big = new(FontName, 22f, FontStyle.Bold);
     public static readonly Font Icon = new("Segoe MDL2 Assets", 12f);
+    /// <summary>The icon font ships with Windows 10/11; elsewhere (e.g. Wine) the icons are left out instead of showing boxes.</summary>
+    public static readonly bool HasIconFont = FontFamily.Families.Any(f => f.Name == "Segoe MDL2 Assets");
 
     public static GraphicsPath Rounded(RectangleF r, float radius)
     {

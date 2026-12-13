@@ -151,7 +151,7 @@ public class NavButton : Control
             g.FillPath(b, path);
         }
         var fg = _selected ? Color.White : Theme.SidebarText;
-        TextRenderer.DrawText(g, _glyph, Theme.Icon, new Rectangle(10, 0, 28, Height), fg, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+        if (Theme.HasIconFont) TextRenderer.DrawText(g, _glyph, Theme.Icon, new Rectangle(10, 0, 28, Height), fg, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
         TextRenderer.DrawText(g, Text, _selected ? Theme.BodyBold : Theme.Body, new Rectangle(46, 0, Width - 86, Height), fg, TextFormatFlags.VerticalCenter);
         if (!string.IsNullOrEmpty(_shortcut))
             TextRenderer.DrawText(g, _shortcut, Theme.Small, new Rectangle(Width - 42, 0, 32, Height), _selected ? Color.FromArgb(191, 219, 254) : Color.FromArgb(100, 116, 139), TextFormatFlags.VerticalCenter | TextFormatFlags.Right);

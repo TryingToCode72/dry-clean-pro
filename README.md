@@ -43,3 +43,13 @@ Running `DryCleanPro.exe --render-sample <folder>` draws sample tags, a week sum
 - `src/DryClean.Core`: sheet calculations, tags, database, and Excel/CSV import and export. It has no Windows dependency and is unit tested.
 - `src/DryCleanPro`: the Windows Forms program and printing.
 - `tests/DryClean.Tests`: tests against a sample week in the CSV format. They check that the tag text matches `v3.py` byte for byte.
+
+## Previewing on Linux
+
+`linux-preview/` has two ways to see the program on a Linux computer:
+
+- **`preview.html`** opens in any browser and needs no install or disk space. It copies the weekly sheet, the totals, the tag sheet and the week summary, using sample data. Everything else is shown in outline only.
+- **`preview-on-linux.sh`** runs the real exe with Wine. Put `BestCleanManager.exe` next to the script and run `bash preview-on-linux.sh`. It uses Mint's own 64-bit Wine package and needs about 1.7 GB. Remove it with `bash preview-on-linux.sh --remove`.
+  - Under Wine the sidebar icons are hidden.
+  - Windows' Segoe UI font is replaced with Liberation Sans.
+  - Wine doesn't lay out Hebrew right-to-left on printouts, so check printed tags on Windows itself (or look at the build's sample-printouts).

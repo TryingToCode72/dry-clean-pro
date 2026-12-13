@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Best Clean Manager · preview</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root{
+    --bg:#f1f5f9; --card:#fff; --text:#0f172a; --muted:#64748b; --line:#e2e8f0; --grid:#cbd5e1;
+    --side:#0f172a; --sideText:#cbd5e1; --sideHover:#1e293b; --accent:#2563eb; --accentLight:#dbeafe;
+    --ok:#16a34a; --warn:#d97706; --bad:#dc2626; --head:#f8fafc; --foot:#e9eef5;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:"Segoe UI",Arial,"Noto Sans Hebrew",sans-serif;font-size:14px;color:var(--text);background:var(--bg)}
+  .app{display:flex;height:100vh}
+  /* sidebar */
+  .side{width:220px;background:var(--side);color:var(--sideText);display:flex;flex-direction:column;padding:16px 12px;flex:none}
+  .brand{display:flex;gap:10px;align-items:center;margin:2px 6px 22px}
+  .logo{width:40px;height:40px;border-radius:6px;background:var(--accent);color:#fff;font-weight:700;display:grid;place-items:center}
+  .brand b{color:#fff;font-size:17px;display:block}.brand small{font-size:12px}
+  .nav{display:flex;justify-content:space-between;align-items:center;height:44px;padding:0 14px;border-radius:8px;cursor:pointer;margin-bottom:4px}
+  .nav:hover{background:var(--sideHover)} .nav.sel{background:var(--accent);color:#fff;font-weight:600}
+  .nav small{color:#64748b;font-size:12px}.nav.sel small{color:#bfdbfe}
+  .keys{margin-top:auto;font-size:12px;line-height:1.35;color:#94a3b8;padding:0 4px}
+  .preview-note{margin-top:10px;font-size:11px;color:#fbbf24}
+  /* main */
+  main{flex:1;overflow:auto;padding:18px 28px}
+  h1{font-size:23px;margin:0 0 18px}
+  .bar{display:flex;gap:10px;align-items:center;margin-bottom:16px;flex-wrap:wrap}
+  .bar label{color:var(--muted);font-size:12.5px}
+  input,select{font:inherit;padding:5px 7px;border:1px solid var(--grid);border-radius:3px;background:#fff}
+  .btn{font:inherit;font-weight:600;border-radius:6px;padding:8px 14px;cursor:pointer;border:1px solid var(--line);background:#fff;color:var(--text)}
+  .btn:hover{background:#f8fafc}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}.btn.primary:hover{background:#1d4ed8}
+  .btn.danger{color:var(--bad);border-color:#fecaca}
+  .sheetwrap{display:flex;gap:20px;align-items:flex-start}
+  .sheet{flex:1;min-width:0;background:var(--card);border-radius:8px;padding:10px 14px 18px;overflow-x:auto}
+  .sheet h2{font-size:16px;margin:14px 0 8px}
+  table.g{border-collapse:collapse;table-layout:fixed;font-size:13.5px}
+  table.g th{background:var(--head);color:var(--muted);font-size:11.5px;font-weight:700;height:36px;border:1px solid var(--line);padding:0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  table.g th.extra{background:#f1f5f9}
+  table.g td{border:1px solid var(--line);height:28px;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  table.g td.rn{background:var(--head);color:var(--muted);text-align:center;font-size:12px;width:34px;padding:0}
+  table.g td.num{text-align:center} table.g td.price{text-align:right;font-weight:700}
+  table.g td.zero{color:#cbd5e1}
+  table.g td.manual{background:#ffedd5}
+  table.g td.ro{background:#f8fafc;font-size:12.5px}
+  table.g td[contenteditable]{outline:none;cursor:cell}
+  table.g td[contenteditable]:focus{background:var(--accentLight);box-shadow:inset 0 0 0 2px var(--accent)}
+  table.g tr.foot td{background:var(--foot);font-weight:700}
+  .he{direction:rtl;unicode-bidi:plaintext}
+  /* summary panel */
+  .panel{width:330px;flex:none;background:var(--card);border-radius:10px;padding:16px 20px;position:sticky;top:0}
+  .panel h3{margin:0 0 10px;font-size:17px}
+  .kv{display:flex;justify-content:space-between;padding:5px 0;color:var(--muted)}
+  .kv b{color:var(--text)} .kv.big{font-size:18px;color:var(--text);font-weight:700}
+  .kv.cut b{color:var(--accent);font-size:20px}
+  .cap{font-size:11px;font-weight:700;color:var(--muted);margin-top:10px;text-transform:uppercase}
+  .panel .btn{width:100%;margin-top:9px}
+  textarea{width:100%;font:inherit;border:1px solid var(--grid);border-radius:3px;height:48px}
+  /* cards */
+  .card{background:#fff;border-radius:8px;padding:16px 20px;margin-bottom:16px}
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+  .tile{background:#fff;border-radius:8px;padding:14px 18px;border-left:4px solid var(--accent)}
+  .tile small{color:var(--muted);font-weight:700;font-size:11px;text-transform:uppercase}.tile div{font-size:26px;font-weight:700;margin:4px 0}
+  table.list{border-collapse:collapse;width:100%}
+  table.list th{text-align:left;color:var(--muted);font-size:11.5px;text-transform:uppercase;padding:10px 8px;border-bottom:1px solid var(--line)}
+  table.list td{padding:8px;border-bottom:1px solid var(--line)}
+  /* modal */
+  .modal{position:fixed;inset:0;background:rgba(15,23,42,.55);display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:30px;z-index:9}
+  .modal.show{display:flex}
+  .paper{background:#fff;width:210mm;min-height:297mm;padding:8mm;box-shadow:0 10px 40px rgba(0,0,0,.35);position:relative}
+  .modal .close{position:fixed;top:14px;right:22px}
+  .tags{display:grid;grid-template-columns:repeat(3,1fr);direction:rtl}
+  .tag{border:1px dashed #c0c0c0;height:46mm;padding:3.5mm 4mm;font-family:Arial,sans-serif;font-size:11pt;direction:rtl;text-align:right;overflow:hidden;line-height:1.35}
+  .tag .n{font-weight:700;font-size:13.5pt}.tag .t{font-weight:700}.tag .ltr{direction:ltr;text-align:right}
+  .tag.resp{display:grid;place-items:center;font-size:20pt;font-weight:700}
+  .checks{background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;padding:10px 14px;margin-bottom:10px;font-size:13px}
+  .checks.ok{background:#f0fdf4;border-color:#bbf7d0}
+  .sumtable{border-collapse:collapse;width:100%;table-layout:fixed;font-family:Arial,sans-serif;font-size:9.5pt;margin-bottom:5mm}
+  .sumtable th{background:#dde4ee;padding:4px;border:1px solid #d5dbe3}.sumtable td{padding:4px;border:1px solid #e2e6ec;text-align:center}
+  .sumtable tr.t td{background:#eef2f7;font-weight:700;border-top:2px solid #000}
+  .toast{position:fixed;right:20px;bottom:20px;background:#0f172a;color:#fff;padding:12px 18px;border-radius:8px;opacity:0;transition:.3s}
+  .toast.show{opacity:1}
+  @media print{.side,.bar,.panel,.close,.checks{display:none!important}.modal{position:static;background:none;padding:0}.paper{box-shadow:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><div class="logo">BC</div><div><b id="shopName">Best Clean</b><small>Orders · Tags · Books</small></div></div>
+    <div class="nav sel" data-p="sheet">Weekly sheet <small>F2</small></div>
+    <div class="nav" data-p="customers">Customers <small>F3</small></div>
+    <div class="nav" data-p="books">Books <small>F4</small></div>
+    <div class="nav" data-p="prices">Price list <small></small></div>
+    <div class="nav" data-p="settings">Settings <small></small></div>
+    <div class="keys">Sheet keys<br>Enter = down, Tab = right<br>Del clears a cell<br>Type in any white cell<br><br>v1.0.0</div>
+    <div class="preview-note">Browser preview with sample data. The real program is the Windows .exe.</div>
+  </aside>
+  <main id="main"></main>
+</div>
+<div class="modal" id="modal"><button class="btn close" onclick="closeModal()">Close</button><div class="paper" id="paper"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ------------------------------------------------------------------ data (same defaults as the app)
+const GARMENTS = [
+  {name:"Suits",   he1:"חליפה", he2:"חליפות",  price:70, main:true},
+  {name:"Jackets", he1:"ג׳קט",  he2:"ג׳קטים",  price:45, main:true},
+  {name:"Shirts",  he1:"חולצה", he2:"חולצות",  price:18, main:true},
+  {name:"Pants",   he1:"מכנס",  he2:"מכנסיים", price:32, main:true},
+  {name:"Ties",    he1:"עניבה", he2:"עניבות",  price:23, main:true},
+  {name:"Tallit",  he1:"טלית",  he2:"טליתות",  price:55},
+  {name:"Tzitzit", he1:"ציצית", he2:"ציציות",  price:25},
+  {name:"Sweater", he1:"סוודר", he2:"סוודרים", price:35},
+  {name:"Beck/Coat",he1:"בעקיטשא",he2:"בעקיטשעס",price:65},
+  {name:"Vest",    he1:"וסט",   he2:"וסטים",   price:20},
+];
+// sample customers (made up). ID = line number in Personal Info Main.csv
+const CUSTOMERS = {
+  3:{en:"david levi", he:"דוד לוי", phone:"0521234567", i1:"INFO-1", i2:"INFO-2", i3:"INFO-3"},
+  7:{en:"yosef katz", he:"יוסף כץ", phone:"0539876543", i1:"A", i2:"B", i3:"C"},
+  9:{en:"moshe green", he:"משה גרין", phone:"0547770001", i1:"X1", i2:"X2", i3:"X3"},
+  12:{en:"avi stern", he:"אבי שטרן", phone:"0501112233", i1:"Q", i2:"R", i3:"S"},
+};
+const CUT = 22, MIN = {credit:12, cash:9, resp:1};
+const blank = () => ({name:"", id:"", c:Array(GARMENTS.length).fill(0), price:null, notes:""});
+function sample(){
+  const r = (name,id,counts,notes="") => { const x=blank(); x.name=name; x.id=id; for(const [k,v] of Object.entries(counts)) x.c[GARMENTS.findIndex(g=>g.name===k)]=v; x.notes=notes; return x; };
+  return {
+    number:16, date:new Date().toISOString().slice(0,10), justified:0, justNote:"", notes:"",
+    credit:[ r("david levi","3",{Suits:2,Jackets:1,Shirts:3}), r("yosef katz","7",{Shirts:1,Tallit:1}), r("moshe green","9",{Pants:2}) ],
+    cash:[ r("ר' ישראלי","0541112222",{Pants:2,Ties:1},"owe 5"), r("cohen","",{Suits:1}) ],
+    resp:[ r("","",{Suits:1}) ],
+  };
+}
+let W = JSON.parse(localStorage.getItem("bc-preview-week") || "null") || sample();
+const save = () => localStorage.setItem("bc-preview-week", JSON.stringify(W));
+
+// ------------------------------------------------------------------ calculations (same rules as the app)
+const calc = r => r.c.reduce((s,n,i)=>s+n*GARMENTS[i].price,0);
+const price = r => r.price ?? calc(r);
+const empty = r => !r.name.trim() && !r.id.trim() && r.c.every(n=>!n) && r.price==null && !r.notes.trim();
+const pieces = r => r.c.reduce((a,b)=>a+b,0);
+const money = v => "₪ " + v.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+function totals(rows){ const t={c:Array(GARMENTS.length).fill(0),mult:Array(GARMENTS.length).fill(0),price:0,orders:0,pieces:0,other:0};
+  for(const r of rows){ if(empty(r)) continue; t.orders++; t.price+=price(r); t.pieces+=pieces(r);
+    r.c.forEach((n,i)=>{t.c[i]+=n; t.mult[i]+=n*GARMENTS[i].price; if(!GARMENTS[i].main) t.other+=n*GARMENTS[i].price;}); }
+  return t; }
+function summary(){ const cr=totals(W.credit), ca=totals(W.cash), re=totals(W.resp), all=totals([...W.credit,...W.cash]);
+  const multSum=all.mult.reduce((a,b)=>a+b,0), disc=all.price-multSum, total=all.price;
+  return {cr,ca,re,all,multSum,disc,unexplained:disc-W.justified,total,cut:Math.round(total*CUT)/100}; }
+function gematria(n){ const L=[[400,"ת"],[300,"ש"],[200,"ר"],[100,"ק"],[90,"צ"],[80,"פ"],[70,"ע"],[60,"ס"],[50,"נ"],[40,"מ"],[30,"ל"],[20,"כ"],[10,"י"],[9,"ט"],[8,"ח"],[7,"ז"],[6,"ו"],[5,"ה"],[4,"ד"],[3,"ג"],[2,"ב"],[1,"א"]];
+  let s=""; n%=1000; while(n>0){ if(n===15){s+="טו";break;} if(n===16){s+="טז";break;} const [v,c]=L.find(([v])=>v<=n); s+=c; n-=v; }
+  return s.length===1 ? s+"׳" : s.slice(0,-1)+"״"+s.slice(-1); }
+function hebDate(iso){ try{ const d=new Date(iso+"T12:00:00"), f=o=>new Intl.DateTimeFormat("he-u-ca-hebrew",o).formatToParts(d);
+  const day=+f({day:"numeric"}).find(x=>x.type==="day").value, year=+f({year:"numeric"}).find(x=>x.type==="year").value;
+  const month=f({month:"long"}).find(x=>x.type==="month").value.replace(/^ב/,""), wd=new Intl.DateTimeFormat("he",{weekday:"long"}).format(d);
+  return `${wd} ${gematria(day)} ${month} ${gematria(year)}`; }catch{ return ""; } }
+
+// ------------------------------------------------------------------ tags (v3.py format)
+function buildTags(){
+  const tags=[], items=r=>r.c.map((n,i)=>n?`${n===1?GARMENTS[i].he1:GARMENTS[i].he2} ${n}`:null).filter(Boolean);
+  for(const r of W.credit){ if(empty(r)) continue; const cu=CUSTOMERS[parseInt(r.id)];
+    tags.push({name:cu?cu.he:"", phone:cu&&cu.phone.length>6?cu.phone:"", items:items(r), total:`סה״כ: ₪${price(r)}`, pay:cu?[cu.i1,`${cu.i2}       ${cu.i3}`]:["",""]}); }
+  for(const r of W.cash){ if(empty(r)) continue;
+    tags.push({name:r.name, phone:r.id.trim().length>6?r.id.trim():"", items:items(r), total:`סה״כ: ₪${price(r)}`, pay:["מזומן"]}); }
+  tags.push({resp:true}); return tags; }
+function checks(){ const p=[];
+  W.credit.forEach((r,i)=>{ if(empty(r)) return; const l=`Credit line ${i+1} (${r.name.trim()||"no name"})`, id=parseInt(r.id), cu=CUSTOMERS[id];
+    if(!r.id.trim()) p.push(`${l}: no customer ID, so the tag has no Hebrew name, phone or info lines.`);
+    else if(!cu) p.push(`${l}: ID ${r.id} is not in the customer list.`);
+    else if(r.name.trim() && !cu.en.toLowerCase().includes(r.name.trim().toLowerCase().split(" ")[0])) p.push(`${l}: ID ${id} belongs to "${cu.en}" (${cu.he}). Check the ID.`);
+    if(!pieces(r)) p.push(`${l}: no pieces entered.`);
+    if(r.price!=null && r.price!==calc(r)) p.push(`${l}: price typed by hand ${money(r.price)}, calculated ${money(calc(r))}.`); });
+  W.cash.forEach((r,i)=>{ if(empty(r)) return; const l=`Cash line ${i+1} (${r.name.trim()||"no name"})`;
+    if(!r.name.trim()) p.push(`${l}: no name, so the tag has no heading.`);
+    if(!pieces(r)) p.push(`${l}: no pieces entered.`);
+    if(r.price!=null && r.price!==calc(r)) p.push(`${l}: price typed by hand ${money(r.price)}, calculated ${money(calc(r))}.`); });
+  return p; }
+
+// ------------------------------------------------------------------ weekly sheet page
+const esc = s => String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const isHe = s => /[֐-׿]/.test(s);
+function pad(sec){ const rows=W[sec]; while(rows.length<MIN[sec]) rows.push(blank()); if(sec!=="resp" && !empty(rows[rows.length-1])) rows.push(blank()); }
+function sectionHTML(sec){
+  pad(sec); const rows=W[sec], t=totals(rows), title={credit:"Credit",cash:"Cash",resp:"Name"}[sec];
+  let h=`<table class="g" data-sec="${sec}"><colgroup><col style="width:34px">`;
+  h+= sec==="resp" ? `<col style="width:270px">` : `<col style="width:170px"><col style="width:100px">`;
+  GARMENTS.forEach(g=>h+=`<col style="width:${g.main?62:58}px">`); h+=`<col style="width:90px"><col style="width:${sec==="credit"?150:310}px">`;
+  if(sec==="credit") h+=`<col style="width:160px">`;
+  h+=`</colgroup><tr><th></th><th>${title}</th>${sec==="resp"?"":"<th>ID/Phone</th>"}`;
+  GARMENTS.forEach(g=>h+=`<th class="${g.main?"":"extra"}" title="${g.he1} · ₪${g.price}">${g.name}</th>`);
+  h+=`<th style="text-align:right">Price</th><th>Notes</th>${sec==="credit"?"<th>On file (from ID)</th>":""}</tr>`;
+  rows.forEach((r,i)=>{
+    const e=empty(r), manual=r.price!=null && r.price!==calc(r);
+    h+=`<tr><td class="rn">${i+1}</td><td contenteditable data-f="name" class="${isHe(r.name)?"he":""}">${esc(r.name)}</td>`;
+    if(sec!=="resp") h+=`<td contenteditable data-f="id" class="num">${esc(r.id)}</td>`;
+    GARMENTS.forEach((g,gi)=>h+=`<td contenteditable data-f="c${gi}" class="num ${r.c[gi]||e?"":"zero"}">${e?"":r.c[gi]}</td>`);
+    h+=`<td contenteditable data-f="price" class="price ${manual?"manual":""}" ${manual?`title="Typed by hand. Calculated: ${money(calc(r))}"`:""}>${e?"":money(price(r))}</td>`;
+    h+=`<td contenteditable data-f="notes">${esc(r.notes)}</td>`;
+    if(sec==="credit") h+=`<td class="ro">${lookup(r)}</td>`;
+    h+=`</tr>`; });
+  if(sec!=="resp"){ h+=`<tr class="foot"><td class="rn"></td><td>Total</td><td></td>`; t.c.forEach(n=>h+=`<td class="num">${n}</td>`);
+    h+=`<td class="price">${money(t.price)}</td><td></td>${sec==="credit"?`<td>${t.orders} orders · ${t.pieces} pieces</td>`:""}</tr>`; }
+  return h+`</table>`; }
+function lookup(r){ if(empty(r)) return "";
+  if(!r.id.trim()) return `<span style="color:var(--muted)">no ID yet</span>`;
+  const id=parseInt(r.id); if(isNaN(id)) return `<span style="color:var(--bad)">ID must be a number</span>`;
+  const cu=CUSTOMERS[id]; if(!cu) return `<span style="color:var(--bad)">ID ${id} is not on file</span>`;
+  const ok=!r.name.trim()||cu.en.toLowerCase().includes(r.name.trim().toLowerCase().split(" ")[0]);
+  return `<span style="color:${ok?"var(--ok)":"var(--warn)"}">${ok?"":"name differs: "}<span dir="rtl">${cu.he}</span> / ${cu.en}</span>`; }
+
+function renderSheet(){
+  const s=summary();
+  let h=`<h1>Week ${W.number}</h1><div class="bar">
+    <button class="btn" onclick="toast('In the app this goes to the previous week')">&lt;</button>
+    <select><option>Week ${W.number} · ${new Date(W.date+"T12:00").toDateString()}</option></select>
+    <button class="btn" onclick="toast('In the app this goes to the next week')">&gt;</button>
+    <button class="btn primary" onclick="newWeek()">+ New week</button>
+    <label>Date</label><input type="date" value="${W.date}" onchange="W.date=this.value;save();render()">
+    <label>Hebrew date</label><input dir="rtl" style="width:230px" value="${hebDate(W.date)}" readonly>
+    <label>Week #</label><input type="number" style="width:70px" value="${W.number}" onchange="W.number=+this.value;save();render()"></div>
+  <div class="sheetwrap"><div class="sheet">
+    <h2>Credit</h2>${sectionHTML("credit")}
+    <h2>Cash</h2>${sectionHTML("cash")}
+    <h2><span dir="rtl">אחראי</span> (person in charge)</h2>${sectionHTML("resp")}
+    <h2>Totals</h2>${totalsHTML(s)}
+  </div>
+  <div class="panel"><h3>This week</h3>
+    <div class="kv">Credit <b>${money(s.cr.price)}</b></div>
+    <div class="kv">Cash <b>${money(s.ca.price)}</b></div>
+    <div class="kv"><span dir="rtl">אחראי</span> <span>${money(s.re.price)} (not in total)</span></div>
+    <div class="kv big">Total <span>${money(s.total)}</span></div>
+    <div class="kv">Multiplier <b>${money(s.multSum)}</b></div>
+    <div class="kv">Discrepancy <b>${money(s.disc)}</b></div>
+    <div class="cap">Justified discrepancy</div>
+    <div style="display:flex;gap:6px"><input type="number" style="width:90px" value="${W.justified}" onchange="W.justified=+this.value||0;save();render()">
+      <input placeholder="why (e.g. tallit)" style="flex:1" value="${esc(W.justNote)}" onchange="W.justNote=this.value;save()"></div>
+    <div class="kv">Sum (unexplained) <b style="color:${s.unexplained?"var(--bad)":"var(--ok)"}">${money(s.unexplained)}</b></div>
+    <div class="kv cut"><span style="color:var(--text);font-weight:700">Our cut (${CUT}%)</span> <b>${money(s.cut)}</b></div>
+    <div class="kv">Orders / pieces <b>${s.all.orders} / ${s.all.pieces}</b></div>
+    <div class="cap">Week notes</div><textarea onchange="W.notes=this.value;save()">${esc(W.notes)}</textarea>
+    <button class="btn primary" onclick="showTags()">Check &amp; print tags</button>
+    <button class="btn" onclick="saveTags()">Save tags as text file</button>
+    <button class="btn" onclick="showSummary()">Print week summary</button>
+    <button class="btn" onclick="toast('In the app this writes the week in your Excel layout')">Export week to Excel</button>
+    <button class="btn" onclick="toast('In the app this writes Best Clean Main.csv')">Export week as CSV</button>
+    <button class="btn danger" style="margin-top:20px" onclick="resetWeek()">Reset preview data</button>
+  </div></div>`;
+  document.getElementById("main").innerHTML=h; wireGrid(); }
+function totalsHTML(s){
+  let h=`<table class="g"><colgroup><col style="width:34px"><col style="width:270px">`; GARMENTS.forEach(g=>h+=`<col style="width:${g.main?62:58}px">`);
+  h+=`<col style="width:90px"></colgroup><tr class="foot"><td class="rn"></td><td>Totals</td>`; s.all.c.forEach(n=>h+=`<td class="num">${n}</td>`);
+  h+=`<td class="price">${money(s.all.price)}</td></tr><tr><td class="rn"></td><td>Multiplier</td>`; s.all.mult.forEach(n=>h+=`<td class="num">${n}</td>`);
+  return h+`<td class="price">${money(s.multSum)}</td></tr></table>`; }
+
+// Excel-like editing: Enter = down, Tab = right, Delete clears
+function wireGrid(){
+  document.querySelectorAll("table.g[data-sec] td[contenteditable]").forEach(td=>{
+    td.addEventListener("focus",()=>{ const r=document.createRange(); r.selectNodeContents(td); const s=getSelection(); s.removeAllRanges(); s.addRange(r); });
+    td.addEventListener("keydown",e=>{
+      if(e.key==="Enter"||e.key==="Tab"){ e.preventDefault(); commit(td, e.key==="Enter"?[1,0]:[0,e.shiftKey?-1:1]); }
+      else if(e.key==="Escape"){ td.blur(); render(); }
+      else if(e.key==="Delete" && getSelection().toString()===td.textContent){ e.preventDefault(); td.textContent=""; } });
+    td.addEventListener("blur",e=>{ if(td.dataset.moving) return;
+      // remember where the click went, re-draw the sheet, then put the cursor back there
+      const to=e.relatedTarget, t=to?.closest?.("table.g[data-sec]");
+      const pos=t&&to.tagName==="TD"?[t.dataset.sec,to.parentElement.rowIndex,to.cellIndex]:null;
+      // clicking a button or box outside the sheet: save the value but don't redraw yet, or the click would be lost
+      if(!pos && to && /^(BUTTON|INPUT|TEXTAREA|SELECT)$/.test(to.tagName)){ commit(td,null,true); return; }
+      commit(td,null);
+      if(pos) document.querySelector(`table.g[data-sec="${pos[0]}"]`)?.rows[pos[1]]?.cells[pos[2]]?.focus(); }); }); }
+function commit(td, move, noRender){
+  const tbl=td.closest("table"), sec=tbl.dataset.sec, tr=td.parentElement, ri=tr.rowIndex-1, ci=td.cellIndex, f=td.dataset.f, v=td.textContent.trim(), r=W[sec][ri];
+  if(f==="name") r.name=v; else if(f==="id"){ r.id=v; const cu=CUSTOMERS[parseInt(v)]; if(sec==="credit"&&cu&&!r.name.trim()) r.name=cu.en; }
+  else if(f==="notes") r.notes=v;
+  else if(f==="price"){ const n=parseFloat(v.replace(/[₪,\s]/g,"")); r.price = v===""||isNaN(n)||n===calc(r) ? null : n; }
+  else { const n=parseInt(v)||0; r.c[+f.slice(1)]=Math.max(0,n); if(r.price!=null && r.price===calc(r)) r.price=null; }
+  if(sec==="credit"&&f==="name"&&!r.id.trim()){ const m=Object.entries(CUSTOMERS).filter(([,c])=>c.en.toLowerCase()===v.toLowerCase()); if(m.length===1) r.id=m[0][0]; }
+  save(); if(noRender) return; td.dataset.moving=1;
+  let nr=ri, nc=ci; if(move){ nr+=move[0]; nc+=move[1]; }
+  render();
+  if(move){ let t=document.querySelector(`table.g[data-sec="${sec}"]`), cell=t.rows[nr+1]?.cells[nc];
+    if(!cell?.isContentEditable && move[1]){ cell=t.rows[nr+2]?.cells[2]; }
+    if(!cell || !cell.isContentEditable){ const order=["credit","cash","resp"], next=order[order.indexOf(sec)+1]; if(next) cell=document.querySelector(`table.g[data-sec="${next}"]`).rows[1].cells[Math.min(nc,2)]; }
+    cell?.focus(); } }
+
+// ------------------------------------------------------------------ print previews
+function showTags(){
+  const p=checks(); let h=`<div class="checks ${p.length?"":"ok"}">${p.length?"<b>Please check these before you print the tags:</b><ul>"+p.map(x=>`<li>${esc(x)}</li>`).join("")+"</ul>":"<b>All checks passed.</b>"}
+    <div style="margin-top:6px">A4 sheet, 3 across and 6 down, filled right to left. In the app you click the printer button. Here, use your browser's Print (Ctrl+P).</div></div><div class="tags">`;
+  for(const t of buildTags()){ if(t.resp){ h+=`<div class="tag resp">אחראי</div>`; continue; }
+    h+=`<div class="tag"><div class="n">${esc(t.name)}</div>${t.phone?`<div class="ltr">${t.phone}</div>`:""}<div style="height:.6em"></div>`;
+    t.items.forEach(i=>h+=`<div>${esc(i)}</div>`); h+=`<div class="t">${t.total}</div>`; t.pay.forEach(x=>h+=`<div style="white-space:pre">${esc(x)}</div>`); h+=`</div>`; }
+  openModal(h+`</div>`);
+  document.querySelectorAll(".tag:not(.resp)").forEach(t=>{ let pt=11; while(t.scrollHeight>t.clientHeight && pt>5){ pt-=0.5; t.style.fontSize=pt+"pt"; t.querySelector(".n").style.fontSize=(pt*1.25)+"pt"; } }); }
+function tagsText(){ let s=""; for(const t of buildTags()){ if(t.resp){ s+="\nאחראי\n\n"; continue; }
+  s+=t.name+(t.phone?"\n"+t.phone:"")+"\n\n"+t.items.map(i=>i+"\n").join("")+t.total+"\n"+t.pay.join("\n")+"\n\n\n"; } return s; }
+function saveTags(){ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([tagsText()],{type:"text/plain;charset=utf-8"})); a.download=`tags week ${W.number}.txt`; a.click(); }
+function showSummary(){ const s=summary(), used=GARMENTS.map((g,i)=>[g,i]).filter(([g,i])=>g.main||s.all.c[i]||s.re.c[i]);
+  const gw=Math.min(7,42/used.length), cg=`<colgroup><col style="width:18%"><col style="width:11%">${used.map(()=>`<col style="width:${gw}%">`).join("")}<col style="width:10%"><col></colgroup>`;
+  const tbl=(sec,title)=>{ const rows=W[sec].filter(r=>!empty(r)), t=totals(W[sec]);
+    let h=`<table class="sumtable">${cg}<tr><th style="text-align:left">${title}</th>${sec==="resp"?"<th></th>":"<th>ID/Phone</th>"}${used.map(([g])=>`<th>${g.name}</th>`).join("")}<th style="text-align:right">Price</th><th style="text-align:left">Notes</th></tr>`;
+    rows.forEach(r=>h+=`<tr><td style="text-align:left">${esc(r.name)}</td><td>${sec==="resp"?"":esc(r.id)}</td>${used.map(([,i])=>`<td>${r.c[i]||""}</td>`).join("")}<td style="text-align:right">${money(price(r))}${r.price!=null&&r.price!==calc(r)?" *":""}</td><td style="text-align:left">${esc(r.notes)}</td></tr>`);
+    if(sec!=="resp") h+=`<tr class="t"><td style="text-align:left">Total</td><td></td>${used.map(([,i])=>`<td>${t.c[i]}</td>`).join("")}<td style="text-align:right">${money(t.price)}</td><td style="text-align:left">${t.orders} orders, ${t.pieces} pieces</td></tr>`;
+    return h+`</table>`; };
+  let h=`<div style="display:flex;justify-content:space-between;font-family:Arial"><div><div style="font-size:20pt;font-weight:700">Best Clean — Week ${W.number}</div><div style="color:#666">${new Date(W.date+"T12:00").toLocaleDateString("en-GB",{weekday:"long",day:"2-digit",month:"2-digit",year:"numeric"})}</div></div><div dir="rtl" style="text-align:right"><div>בעז"ה</div><div style="color:#666">${hebDate(W.date)}</div></div></div><br>`;
+  h+=tbl("credit","Credit")+tbl("cash","Cash")+tbl("resp","<span dir=rtl>אחראי</span>");
+  h+=`<table class="sumtable">${cg}<tr class="t"><td style="text-align:left">Totals</td><td></td>${used.map(([,i])=>`<td>${s.all.c[i]}</td>`).join("")}<td style="text-align:right">${money(s.all.price)}</td><td></td></tr><tr><td style="text-align:left">Multiplier</td><td></td>${used.map(([,i])=>`<td>${s.all.mult[i]}</td>`).join("")}<td style="text-align:right">${money(s.multSum)}</td><td></td></tr></table>`;
+  h+=`<table class="sumtable" style="width:85mm;margin-left:auto">${[["Discrepancy",s.disc],["Justified discrepancy"+(W.justNote?` (${esc(W.justNote)})`:""),W.justified],["Sum",s.unexplained],["Total",s.total],[`Our cut (${CUT}%)`,s.cut]].map(([l,v],i)=>`<tr ${i>2?'class="t" style="border-top:0"':""}><td style="text-align:left">${l}</td><td style="text-align:right">${money(v)}</td></tr>`).join("")}</table>`;
+  openModal(h); }
+function openModal(h){ document.getElementById("paper").innerHTML=h; document.getElementById("modal").classList.add("show"); }
+function closeModal(){ document.getElementById("modal").classList.remove("show"); render(); }
+
+// ------------------------------------------------------------------ other pages (preview only)
+function renderCustomers(){ let h=`<h1>Customers</h1><div class="bar"><input placeholder="Search ID, name or phone" style="width:280px"><label><input type="checkbox" onchange="this.closest('main').querySelectorAll('.info').forEach(x=>x.textContent=this.checked?x.dataset.v:'••••')"> Show / edit info fields</label><button class="btn primary">+ New customer</button><button class="btn">Import Personal Info CSV…</button><button class="btn">Export CSV…</button></div>
+  <div class="card"><table class="list"><tr><th>ID</th><th>Name (English)</th><th>Hebrew name (on tag)</th><th>Phone</th><th>Info 1</th><th>Info 2</th><th>Info 3</th><th>Notes</th></tr>`;
+  for(const [id,c] of Object.entries(CUSTOMERS)) h+=`<tr><td>${id}</td><td>${c.en}</td><td dir="rtl">${c.he}</td><td>${c.phone}</td>${[c.i1,c.i2,c.i3].map(v=>`<td class="info" data-v="${v}">••••</td>`).join("")}<td></td></tr>`;
+  document.getElementById("main").innerHTML=h+`</table><p style="color:var(--muted)">Sample customers. The ID is the number you type in the ID/Phone column of a Credit row.</p></div>`; }
+function renderBooks(){ const s=summary();
+  document.getElementById("main").innerHTML=`<h1>Books</h1><div class="tiles">
+   <div class="tile"><small>Taken in (all weeks)</small><div>${money(s.total)}</div><small style="font-weight:400">1 week in this preview</small></div>
+   <div class="tile" style="border-color:var(--ok)"><small>Our cut (all weeks)</small><div>${money(s.cut)}</div></div>
+   <div class="tile" style="border-color:var(--warn)"><small>Received from Best Clean</small><div>${money(0)}</div></div>
+   <div class="tile" style="border-color:var(--bad)"><small>Cut not yet received</small><div>${money(s.cut)}</div></div></div>
+   <div class="card"><h3 style="margin-top:0">Settlement periods</h3><table class="list"><tr><th>Period</th><th>Weeks</th><th>Total</th><th>To us</th><th>Received</th><th>Difference</th></tr>
+   <tr><td>Totals ${W.number}-${W.number}</td><td>${W.number}–${W.number}</td><td>${money(s.total)}</td><td>${money(s.cut)}</td><td style="background:#fefce8"></td><td></td></tr></table>
+   <p style="color:var(--muted)">In the app, Books lists every week and period, plus the Historic block (received, we paid, profit, gain), and imports your Best Clean Main workbook.</p></div>`; }
+function renderPrices(){ let h=`<h1>Price list</h1><div class="card"><table class="list"><tr><th>Column name</th><th>Hebrew (1)</th><th>Hebrew (2+)</th><th>Price</th><th>Main column</th></tr>`;
+  GARMENTS.forEach(g=>h+=`<tr><td>${g.name}</td><td dir="rtl">${g.he1}</td><td dir="rtl">${g.he2}</td><td>₪${g.price}</td><td>${g.main?"✓":""}</td></tr>`);
+  document.getElementById("main").innerHTML=h+`</table></div>`; }
+function renderSettings(){ document.getElementById("main").innerHTML=`<h1>Settings</h1><div class="card"><h3 style="margin-top:0">Business</h3>Name: Best Clean · Our cut: ${CUT}% · <span dir="rtl">אחראי</span> line not counted in totals</div>
+  <div class="card"><h3 style="margin-top:0">Tags</h3>A4 sheet of tags to cut out, 3 across × 6 down (or one per label), text size 11pt</div>
+  <div class="card"><h3 style="margin-top:0">Your data</h3>In the app, everything is saved automatically in one file with Back up / Restore buttons. This preview keeps its sample week in your browser only.</div>`; }
+
+// ------------------------------------------------------------------ glue
+let page="sheet";
+function render(){ ({sheet:renderSheet,customers:renderCustomers,books:renderBooks,prices:renderPrices,settings:renderSettings})[page](); }
+document.querySelectorAll(".nav").forEach(n=>n.onclick=()=>{ page=n.dataset.p; document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("sel",x===n)); render(); });
+document.addEventListener("keydown",e=>{ const k={F2:"sheet",F3:"customers",F4:"books"}[e.key]; if(k){ e.preventDefault(); document.querySelector(`.nav[data-p=${k}]`).click(); } if(e.key==="Escape") closeModal(); });
+function newWeek(){ if(!confirm("Start a new empty week in the preview?")) return; const n=W.number+1; W=sample(); W.number=n; W.credit=[];W.cash=[]; save(); render(); }
+function resetWeek(){ localStorage.removeItem("bc-preview-week"); W=sample(); render(); toast("Preview data reset"); }
+function toast(t){ const el=document.getElementById("toast"); el.textContent=t; el.classList.add("show"); clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove("show"),2200); }
+render();
+</script>
+</body>
+</html>
