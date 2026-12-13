@@ -12,20 +12,21 @@ public class CustomersPage : Page
     readonly Label _count;
     List<Customer> _rows = new();
     public override string Title => "Customers";
+    public override string Subtitle => "Everyone on file, from Personal Info Main";
 
     enum C { Id, En, He, Phone, P1, P2, P3, Notes }
 
     public CustomersPage()
     {
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 52, WrapContents = false, BackColor = Theme.Bg };
-        _search = Theme.TextBox("Search ID, name or phone"); _search.Width = 280; _search.Margin = new Padding(0, 6, 12, 0);
+        _search = Theme.TextBox("Search ID, name or phone"); _search.Font = Theme.Body; _search.AccessibleName = "Search customers"; _search.Margin = new Padding(0, 0, 12, 0);
         _showInfo = new CheckBox { Text = "Show / edit info fields", AutoSize = true, Margin = new Padding(0, 10, 18, 0), Font = Theme.Body };
         var add = Theme.Primary("+  New customer", (s, e) => AddCustomer()); add.Height = 36;
         var imp = Theme.Secondary("Import Personal Info CSV…", (s, e) => ImportCsv()); imp.Height = 36;
         var exp = Theme.Secondary("Export CSV…", (s, e) => ExportCsv()); exp.Height = 36;
-        bar.Controls.AddRange(new Control[] { _search, _showInfo, add, imp, exp });
+        bar.Controls.AddRange(new Control[] { Theme.Box(_search, 300), _showInfo, add, imp, exp });
 
-        var card = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(1) };
+        var card = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(6, 8, 7, 14) };
         _grid = new SheetGrid { Dock = DockStyle.Fill, ScrollBars = ScrollBars.Both, FooterRows = 0 };
         void Col(string h, int w, bool fill = false)
         {
@@ -170,7 +171,7 @@ public class CustomersPage : Page
     {
         if (_grid.CurrentCell == null || _grid.CurrentCell.RowIndex >= _rows.Count) return;
         var c = _rows[_grid.CurrentCell.RowIndex];
-        if (MessageBox.Show(FindForm(), $"Delete customer {c.Id} ({c.NameEn})?\n\nPast weeks keep the ID, but their tags would no longer find this customer.",
+        if (Ask.Show(FindForm(), $"Delete customer {c.Id} ({c.NameEn})?\n\nPast weeks keep the ID, but their tags would no longer find this customer.",
                 "Delete customer", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         App.Db.DeleteCustomer(c.Id);
         App.Reload();
@@ -196,19 +197,19 @@ public class CustomersPage : Page
                 Notes = string.Join(", ", p.Skip(6).Select(x => x.Trim()).Where(x => x.Length > 0)),
             });
         }
-        if (incoming.Count == 0) { MessageBox.Show(FindForm(), "No rows found in that file.", "Import", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+        if (incoming.Count == 0) { Ask.Show(FindForm(), "No rows found in that file.", "Import", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
         int clash = incoming.Count(c => App.Customers.ContainsKey(c.Id));
         var msg = $"Found {incoming.Count} customers (line number = ID).\n\nColumns read as: English name, Info 1, Info 2, Info 3, Phone, Hebrew name.\n" +
                   $"First line: ID {incoming[0].Id}, {incoming[0].NameEn} / {incoming[0].NameHe}, phone {incoming[0].Phone}.";
         bool overwrite = true;
         if (clash > 0)
         {
-            var r = MessageBox.Show(FindForm(), msg + $"\n\n{clash} of these IDs are already in the app.\n\nYes = replace them with the file\nNo = keep the ones in the app, add only new IDs",
+            var r = Ask.Show(FindForm(), msg + $"\n\n{clash} of these IDs are already in the app.\n\nYes = replace them with the file\nNo = keep the ones in the app, add only new IDs",
                 "Import customers", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
             if (r == DialogResult.Cancel) return;
             overwrite = r == DialogResult.Yes;
         }
-        else if (MessageBox.Show(FindForm(), msg + "\n\nImport them?", "Import customers", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+        else if (Ask.Show(FindForm(), msg + "\n\nImport them?", "Import customers", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
         int n = 0;
         foreach (var c in incoming)
         {
@@ -223,7 +224,7 @@ public class CustomersPage : Page
 
     void ExportCsv()
     {
-        if (MessageBox.Show(FindForm(), "The exported file contains the Info 1-3 fields as plain text. Keep it somewhere safe.\n\nContinue?",
+        if (Ask.Show(FindForm(), "The exported file contains the Info 1-3 fields as plain text. Keep it somewhere safe.\n\nContinue?",
                 "Export customers", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
         using var dlg = new SaveFileDialog { Filter = "CSV file|*.csv", FileName = "Personal Info Main.csv" };
         if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;

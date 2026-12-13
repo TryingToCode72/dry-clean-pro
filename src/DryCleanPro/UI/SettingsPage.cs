@@ -12,6 +12,7 @@ public class SettingsPage : Page
     readonly CheckBox _incResp;
     readonly ComboBox _layout, _tagPrinter, _reportPrinter;
     public override string Title => "Settings";
+    public override string Subtitle => "Business details, backups and printing";
 
     public SettingsPage(MainForm main)
     {
@@ -34,8 +35,9 @@ public class SettingsPage : Page
         void Field(CardPanel c, string label, Control input, string hint = null)
         {
             var l = Theme.Label(label, Theme.Body, Theme.Muted); l.Location = new Point(20, y + 5);
-            input.Location = new Point(250, y);
-            c.Controls.Add(l); c.Controls.Add(input);
+            Control host = input is TextBox or NumericUpDown or ComboBox ? Theme.Box(input, input.Width + 20) : input;
+            host.Location = new Point(250, input == host ? y : y - 5);
+            c.Controls.Add(l); c.Controls.Add(host);
             if (hint != null)
             {
                 var h = Theme.Label(hint, Theme.Small, Theme.Muted);
@@ -176,7 +178,7 @@ public class SettingsPage : Page
     {
         using var dlg = new OpenFileDialog { Filter = "Backup|*.db" };
         if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
-        if (MessageBox.Show(FindForm(), "Replace ALL current data with this backup?\n\nA copy of the current data is saved first, next to the data file.",
+        if (Ask.Show(FindForm(), "Replace ALL current data with this backup?\n\nA copy of the current data is saved first, next to the data file.",
                 "Restore backup", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         try
         {
@@ -188,11 +190,11 @@ public class SettingsPage : Page
                 src.BackupDatabase(dst);
             }
             App.Reload();
-            MessageBox.Show(FindForm(), "Backup restored.", "Restore", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Ask.Show(FindForm(), "Backup restored.", "Restore", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show(FindForm(), "Could not restore: " + ex.Message, "Restore", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Ask.Show(FindForm(), "Could not restore: " + ex.Message, "Restore", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 }

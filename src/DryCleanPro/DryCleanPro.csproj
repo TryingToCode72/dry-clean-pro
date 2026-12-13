@@ -8,7 +8,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>DryCleanPro</AssemblyName>
     <RootNamespace>DryCleanPro</RootNamespace>
-    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <!-- The layout is built in code at 96 DPI. On 125%/150% screens Windows scales the whole window and redraws text sharply (GDI scaling), so nothing gets clipped. --><ApplicationHighDpiMode>DpiUnawareGdiScaled</ApplicationHighDpiMode>
     <Version>1.0.0</Version>
     <Product>Best Clean Manager</Product>
     <ApplicationIcon>app.ico</ApplicationIcon>

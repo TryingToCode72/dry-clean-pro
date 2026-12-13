@@ -5,11 +5,11 @@ namespace DryCleanPro.UI;
 /// <summary>One table of the weekly sheet (Credit, Cash or אחראי), edited like Excel and saved as you type.</summary>
 public class SectionView : Panel
 {
-    public const int NameWidth = 170, IdWidth = 100, CountWidth = 62, ExtraWidth = 58, PriceWidth = 90, LookupWidth = 160;
+    public const int NameWidth = 160, IdWidth = 98, CountWidth = 58, ExtraWidth = 54, PriceWidth = 92, LookupWidth = 150;
 
     readonly Section _section;
     readonly SheetGrid _grid;
-    readonly Label _title;
+    readonly SectionHeader _title;
     Week _week;
     List<OrderRow> _rows = new();
     List<Garment> _cols = new();
@@ -17,6 +17,7 @@ public class SectionView : Panel
 
     /// <summary>Raised after any change, so the totals can be recalculated.</summary>
     public event Action Changed;
+    static readonly Font TotalFont = new(Theme.FontName, 10f, FontStyle.Bold);
     public SheetGrid Grid => _grid;
     public Section Section => _section;
 
@@ -26,12 +27,7 @@ public class SectionView : Panel
         _minRows = minRows;
         BackColor = Color.White;
         Padding = new Padding(0);
-        _title = new Label
-        {
-            Dock = DockStyle.Top, Height = 34, Font = Theme.H2, ForeColor = Theme.Text, BackColor = Color.White,
-            Text = section switch { Section.Credit => "Credit", Section.Cash => "Cash", _ => Hebrew.Responsible + "  (person in charge)" },
-            TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(2, 0, 0, 0),
-        };
+        _title = new SectionHeader(section) { Dock = DockStyle.Top, Height = 46 };
         _grid = new SheetGrid { Dock = DockStyle.Top, FooterRows = section == Section.Responsible ? 0 : 1 };
         Controls.Add(_grid);
         Controls.Add(_title);
@@ -121,9 +117,9 @@ public class SectionView : Panel
         }
         foreach (var g in _cols)
         {
-            var c = Col(g.Name, g.IsMain ? CountWidth : ExtraWidth, ColKind.Count, g.Id);
+            var c = Col(g.Name.Replace("/", "/\u200B"), g.IsMain ? CountWidth : ExtraWidth, ColKind.Count, g.Id); // lets "Beck/Coat" wrap
             c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
-            if (!g.IsMain) c.HeaderCell.Style.BackColor = Color.FromArgb(241, 245, 249);
+            if (!g.IsMain) { c.HeaderCell.Style.BackColor = Color.FromArgb(240, 253, 250); c.HeaderCell.Style.ForeColor = Theme.Accent2; }
             c.ToolTipText = $"{g.HeSingular} · {App.Money(g.PriceFor(_section))}";
         }
         var p = Col("Price", PriceWidth, ColKind.Price);
@@ -131,11 +127,11 @@ public class SectionView : Panel
         p.DefaultCellStyle.Font = new Font(Theme.FontName, 10f, FontStyle.Bold);
         var n = Col("Notes", 240, ColKind.Notes);
         n.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-        n.MinimumWidth = 120;
+        n.MinimumWidth = 110;
         if (_section == Section.Credit)
         {
             var l = Col("On file (from ID)", LookupWidth, ColKind.Lookup, ro: true);
-            l.DefaultCellStyle.BackColor = Color.FromArgb(248, 250, 252);
+            l.DefaultCellStyle.BackColor = Theme.HeaderBg;
             l.DefaultCellStyle.Font = new Font(Theme.FontName, 9f);
         }
     }
@@ -188,11 +184,11 @@ public class SectionView : Panel
                 case ColKind.Count:
                     int k = r.Count(tag.GarmentId);
                     cell.Value = k == 0 ? (empty ? "" : "0") : k.ToString();
-                    if (k == 0) cell.Style.ForeColor = Color.FromArgb(203, 213, 225);
+                    if (k == 0) cell.Style.ForeColor = Theme.Faint;
                     break;
                 case ColKind.Price:
                     cell.Value = empty ? "" : App.Money(Calc.Price(r, App.Garments));
-                    if (Calc.HasManualPrice(r, App.Garments)) { cell.Style.BackColor = Color.FromArgb(255, 237, 213); cell.Style.ForeColor = Color.FromArgb(154, 52, 18); }
+                    if (Calc.HasManualPrice(r, App.Garments)) { cell.Style.BackColor = Color.FromArgb(255, 241, 222); cell.Style.ForeColor = Color.FromArgb(194, 65, 12); }
                     break;
                 case ColKind.Notes: cell.Value = r.Notes; break;
                 case ColKind.Lookup: RenderLookup(r, cell); break;
@@ -229,9 +225,12 @@ public class SectionView : Panel
         foreach (var r in _rows) t.Add(r, App.Garments);
         var row = _grid.Rows[i];
         row.ReadOnly = true;
-        row.DefaultCellStyle.BackColor = Color.FromArgb(226, 232, 240);
-        row.DefaultCellStyle.SelectionBackColor = Color.FromArgb(203, 213, 225);
-        row.DefaultCellStyle.Font = new Font(Theme.FontName, 10f, FontStyle.Bold);
+        row.DefaultCellStyle.BackColor = Theme.AccentLight;
+        row.DefaultCellStyle.SelectionBackColor = Theme.AccentSoft;
+        row.DefaultCellStyle.ForeColor = Theme.AccentDark;
+        row.DefaultCellStyle.SelectionForeColor = Theme.AccentDark;
+        row.DefaultCellStyle.Font = TotalFont;
+        _title.Info = t.Orders == 0 ? "empty" : $"{t.Orders} {(t.Orders == 1 ? "order" : "orders")}  ·  {App.Money(t.Price)}";
         for (int c = 0; c < _grid.Columns.Count; c++)
         {
             var tag = (ColTag)_grid.Columns[c].Tag;
@@ -378,7 +377,7 @@ public class SectionView : Panel
         if (idx.Count == 0) return;
         var withData = idx.Where(i => !_rows[i].IsEmpty).ToList();
         if (withData.Count > 0 &&
-            MessageBox.Show(FindForm(), withData.Count == 1 ? $"Delete the row for {_rows[withData[0]].Name}?" : $"Delete {withData.Count} rows?",
+            Ask.Show(FindForm(), withData.Count == 1 ? $"Delete the row for {_rows[withData[0]].Name}?" : $"Delete {withData.Count} rows?",
                 "Delete row", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             return;
         foreach (var i in idx)
@@ -430,5 +429,49 @@ public class SectionView : Panel
         if (i < 0) i = Math.Max(0, _rows.Count - 1);
         _grid.Focus();
         if (_grid.Rows.Count > i) _grid.CurrentCell = _grid.Rows[i].Cells[0];
+    }
+}
+
+/// <summary>Section title: a coloured marker, the name, a short description and a live count on the right.</summary>
+public class SectionHeader : Control
+{
+    readonly Section _section;
+    string _info = "";
+    static readonly Font TitleFont = new(Theme.FontName, 13f, FontStyle.Bold);
+    public SectionHeader(Section section)
+    {
+        _section = section;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.White;
+    }
+    public string Info { get => _info; set { if (_info != value) { _info = value; Invalidate(); } } }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(BackColor);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        var (a, b, title, desc) = _section switch
+        {
+            Section.Credit => (Theme.AccentBright, Theme.Accent, "Credit", "customers on file, paid by card"),
+            Section.Cash => (Color.FromArgb(16, 185, 129), Theme.Money, "Cash", "paid on pickup"),
+            _ => (Color.FromArgb(148, 163, 184), Color.FromArgb(71, 85, 105), Hebrew.Responsible, "person in charge, not counted in the totals"),
+        };
+        var chip = new RectangleF(2, Height / 2f - 9, 6, 18);
+        using (var p = Theme.Rounded(chip, 3))
+        using (var br = Theme.Gradient(chip, a, b, angle: 90f)) g.FillPath(br, p);
+        var tsz = TextRenderer.MeasureText(title, TitleFont);
+        TextRenderer.DrawText(g, title, TitleFont, new Point(16, (Height - tsz.Height) / 2), Theme.Text);
+        TextRenderer.DrawText(g, desc, Theme.Small, new Point(22 + tsz.Width, (Height - 16) / 2 + 2), Theme.Muted);
+        if (_info.Length > 0)
+        {
+            // sits right after the description, so it's always on screen even when the table scrolls sideways
+            int dx = 22 + tsz.Width + TextRenderer.MeasureText(desc, Theme.Small).Width + 12;
+            var isz = TextRenderer.MeasureText(_info, Theme.Small);
+            var pill = new RectangleF(dx, Height / 2f - 12, isz.Width + 22, 24);
+            using (var pp = Theme.Rounded(pill, 12))
+            using (var pb = new SolidBrush(Color.FromArgb(28, a))) g.FillPath(pb, pp);
+            TextRenderer.DrawText(g, _info, Theme.Small, Rectangle.Round(pill), Theme.Mix(a, Theme.Text, 0.35f),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
     }
 }

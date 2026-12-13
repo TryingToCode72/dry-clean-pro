@@ -20,7 +20,7 @@ It is one file, `DryCleanPro.exe`, so nothing needs installing. The first time y
 - **Tags.** "Check & print tags" first runs the same checks `v3.py` does: missing IDs, an ID that doesn't match the name, no pieces, and a price typed by hand. It then prints one tag per order on an A4 sheet to cut out, or on label paper. "Save tags as text file" writes exactly what `v3.py` writes.
 - **Week summary.** Prints the week like the sheet, with the totals box.
 - **Customers (F3).** Holds the Personal Info list, where the ID is the line number, as in `Personal Info Main.csv`. You can import that CSV directly. The three info fields are hidden unless you tick "Show / edit info fields".
-- **Books (F4).** Shows every week's totals and the settlement periods (like the "Totals 1-4" sheets) with what Best Clean paid, plus the Historic block (received, we paid, profit, gain, total gain). "Import from Excel / CSV" reads your existing Best Clean Main workbook. "Export all to Excel" writes it back out in the same layout, with formulas.
+- **Books (F5).** Shows every week's totals and the settlement periods (like the "Totals 1-4" sheets) with what Best Clean paid, plus the Historic block (received, we paid, profit, gain, total gain). "Import from Excel / CSV" reads your existing Best Clean Main workbook. "Export all to Excel" writes it back out in the same layout, with formulas.
 - **Price list / Settings.** Set prices and Hebrew tag names, the cut %, tag layout, printers and backups.
 
 ## Where the data is

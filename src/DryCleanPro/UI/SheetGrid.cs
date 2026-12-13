@@ -22,32 +22,33 @@ public class SheetGrid : DataGridView
         DoubleBuffered = true;
         BackgroundColor = Color.White;
         BorderStyle = BorderStyle.None;
-        GridColor = Color.FromArgb(218, 224, 232);
+        GridColor = Theme.GridLine;
         CellBorderStyle = DataGridViewCellBorderStyle.Single;
         EnableHeadersVisualStyles = false;
         ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
         ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle
         {
-            BackColor = Color.FromArgb(226, 232, 240), ForeColor = Theme.Text, Font = new Font(Theme.FontName, 9f, FontStyle.Bold),
-            SelectionBackColor = Color.FromArgb(226, 232, 240), SelectionForeColor = Theme.Text, Alignment = DataGridViewContentAlignment.MiddleCenter,
-            WrapMode = DataGridViewTriState.False,
+            BackColor = Theme.HeaderBg, ForeColor = Theme.Muted, Font = new Font(Theme.FontName, 8.25f, FontStyle.Bold),
+            SelectionBackColor = Theme.HeaderBg, SelectionForeColor = Theme.Muted, Alignment = DataGridViewContentAlignment.MiddleCenter,
+            WrapMode = DataGridViewTriState.True,
         };
-        ColumnHeadersHeight = 30;
+        ColumnHeadersHeight = 38;
         ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
         DefaultCellStyle = new DataGridViewCellStyle
         {
             BackColor = Color.White, ForeColor = Theme.Text, Font = new Font(Theme.FontName, 10f),
-            SelectionBackColor = Color.FromArgb(203, 225, 255), SelectionForeColor = Theme.Text, Padding = new Padding(4, 0, 4, 0),
+            SelectionBackColor = Theme.AccentLight, SelectionForeColor = Theme.Text, Padding = new Padding(4, 0, 4, 0),
         };
-        RowTemplate.Height = 28;
+        RowTemplate.Height = 30;
         RowHeadersVisible = true;
-        RowHeadersWidth = 36;
+        RowHeadersWidth = 38;
         RowHeadersWidthSizeMode = DataGridViewRowHeadersWidthSizeMode.DisableResizing;
         RowHeadersDefaultCellStyle = new DataGridViewCellStyle
         {
-            BackColor = Color.FromArgb(241, 245, 249), ForeColor = Theme.Muted, Font = new Font(Theme.FontName, 8.5f),
-            SelectionBackColor = Color.FromArgb(203, 213, 225), Alignment = DataGridViewContentAlignment.MiddleCenter,
+            BackColor = Theme.HeaderBg, ForeColor = Theme.Faint, Font = new Font(Theme.FontName, 8.25f),
+            SelectionBackColor = Theme.AccentSoft, SelectionForeColor = Theme.Accent, Alignment = DataGridViewContentAlignment.MiddleCenter,
         };
+        AdvancedCellBorderStyle.All = DataGridViewAdvancedCellBorderStyle.Single;
         AllowUserToAddRows = false;
         AllowUserToDeleteRows = false;
         AllowUserToResizeRows = false;
@@ -62,14 +63,35 @@ public class SheetGrid : DataGridView
         {
             int dataRows = Rows.Count - FooterRows;
             if (e.RowIndex >= dataRows) return;
-            var r = new Rectangle(e.RowBounds.Left, e.RowBounds.Top, RowHeadersWidth, e.RowBounds.Height);
-            TextRenderer.DrawText(e.Graphics, (e.RowIndex + 1).ToString(), RowHeadersDefaultCellStyle.Font, r, Theme.Muted,
+            var r = new Rectangle(e.RowBounds.Left, e.RowBounds.Top, RowHeadersWidth - 1, e.RowBounds.Height - 1);
+            bool cur = CurrentCell != null && CurrentCell.RowIndex == e.RowIndex && ContainsFocus;
+            // paint over the default row-header arrow with our own number
+            using (var b = new SolidBrush(cur ? Theme.AccentSoft : Theme.HeaderBg)) e.Graphics.FillRectangle(b, r);
+            TextRenderer.DrawText(e.Graphics, (e.RowIndex + 1).ToString(), RowHeadersDefaultCellStyle.Font, r, cur ? Theme.Accent : Theme.Muted,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         };
+        CurrentCellChanged += (s, e) => Invalidate();
+        GotFocus += (s, e) => Invalidate();
+        LostFocus += (s, e) => Invalidate();
         DataError += (s, e) => e.ThrowException = false;
     }
 
     public bool IsFooter(int row) => row >= Rows.Count - FooterRows;
+
+    /// <summary>Excel-style cursor: a crisp indigo frame around the active cell.</summary>
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (CurrentCell == null || !ContainsFocus || ReadOnly) return;
+        var r = GetCellDisplayRectangle(CurrentCell.ColumnIndex, CurrentCell.RowIndex, false);
+        if (r.Width <= 0) return;
+        r.Inflate(0, 0);
+        r.Width -= 1; r.Height -= 1;
+        using var p = new Pen(Theme.Accent, 2f) { Alignment = System.Drawing.Drawing2D.PenAlignment.Inset };
+        e.Graphics.DrawRectangle(p, r);
+        using var dot = new SolidBrush(Theme.Accent);
+        e.Graphics.FillRectangle(dot, r.Right - 3, r.Bottom - 3, 5, 5);
+    }
 
     /// <summary>Height that shows every row without an inner scrollbar.</summary>
     public int FullHeight => ColumnHeadersHeight + Rows.Cast<DataGridViewRow>().Sum(r => r.Height) + 2;

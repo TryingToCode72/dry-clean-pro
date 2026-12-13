@@ -7,6 +7,7 @@ public class PricesPage : Page
 {
     readonly DataGridView _grid;
     public override string Title => "Price list";
+    public override string Subtitle => "Columns, Hebrew tag words and prices in ₪";
 
     public PricesPage()
     {
@@ -14,7 +15,7 @@ public class PricesPage : Page
                                "\"Main column\" items are the five columns of your Excel sheet; the others count as Other Services in the books.", Theme.Small, Theme.Muted);
         info.Dock = DockStyle.Top; info.AutoSize = false; info.Height = 40;
 
-        var card = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(1) };
+        var card = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(6, 8, 7, 14) };
         _grid = new DataGridView { Dock = DockStyle.Fill };
         Theme.StyleGrid(_grid);
         _grid.SelectionMode = DataGridViewSelectionMode.CellSelect;
@@ -94,7 +95,7 @@ public class PricesPage : Page
             });
         }
         var missing = list.Where(g => g.Active && (g.HeSingular.Length == 0 || g.HePlural.Length == 0)).Select(g => g.Name).ToList();
-        if (missing.Count > 0 && MessageBox.Show(FindForm(), "These items have no Hebrew name, so their tag lines would be blank:\n\n" + string.Join(", ", missing) + "\n\nSave anyway?",
+        if (missing.Count > 0 && Ask.Show(FindForm(), "These items have no Hebrew name, so their tag lines would be blank:\n\n" + string.Join(", ", missing) + "\n\nSave anyway?",
                 "Price list", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         App.Db.SaveGarments(list);
         App.Reload();

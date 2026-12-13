@@ -1,0 +1,158 @@
+using System.Drawing.Drawing2D;
+
+namespace DryCleanPro.UI;
+
+/// <summary>
+/// Themed replacement for MessageBox.Show: same arguments, same DialogResult, but drawn in the app's style
+/// (white card, coloured badge, gradient strip, app buttons). Enter = the main button, Esc = cancel/no.
+/// </summary>
+public sealed class Ask : Form
+{
+    readonly string _caption, _message;
+    readonly Color _tone;
+    readonly char _glyph;
+    readonly Rectangle _textRect;
+    static readonly Font CaptionFont = new(Theme.SemiName, 13f, Theme.SemiName == Theme.FontName ? FontStyle.Bold : FontStyle.Regular);
+    static readonly Font GlyphFont = new(Theme.FontName, 15f, FontStyle.Bold);
+    Point _drag;
+
+    public static DialogResult Show(IWin32Window owner, string text, string caption = "Best Clean",
+        MessageBoxButtons buttons = MessageBoxButtons.OK, MessageBoxIcon icon = MessageBoxIcon.None)
+    {
+        using var f = new Ask(text ?? "", caption ?? "Best Clean", buttons, icon);
+        return f.ShowDialog(owner);
+    }
+
+    Ask(string text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon)
+    {
+        _caption = caption; _message = text;
+        (_tone, _glyph) = icon switch
+        {
+            MessageBoxIcon.Warning => (Theme.Warning, '!'),
+            MessageBoxIcon.Error => (Theme.Danger, '×'),
+            MessageBoxIcon.Question => (Theme.Accent, '?'),
+            _ => (Theme.Accent2, 'i'),
+        };
+        Text = caption;
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.CenterParent;
+        ShowInTaskbar = false;
+        KeyPreview = true;
+        BackColor = Color.White;
+        Font = Theme.Body;
+        DoubleBuffered = true;
+
+        // Size the card to the message: 460 wide normally, up to 620 for long lists.
+        int width = text.Length > 260 ? 620 : 460;
+        int textW = width - 96;
+        var measured = TextRenderer.MeasureText(text, Theme.Body, new Size(textW, int.MaxValue), TextFormatFlags.WordBreak);
+        int textH = Math.Min(measured.Height, 420);
+        _textRect = new Rectangle(72, 62, textW, textH);
+        ClientSize = new Size(width, _textRect.Bottom + 100);
+
+        // Long lists (e.g. 25 sheet problems) scroll instead of growing past the screen.
+        if (measured.Height > 420)
+        {
+            var box = new TextBox
+            {
+                Multiline = true, ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = Color.White, ForeColor = Theme.Text,
+                ScrollBars = ScrollBars.Vertical, Text = text.Replace("\r\n", "\n").Replace("\n", "\r\n"), Bounds = _textRect, TabStop = false,
+            };
+            Controls.Add(box);
+            _message = "";
+        }
+
+        var labels = buttons switch
+        {
+            MessageBoxButtons.YesNo => new[] { ("Yes", DialogResult.Yes), ("No", DialogResult.No) },
+            MessageBoxButtons.YesNoCancel => new[] { ("Yes", DialogResult.Yes), ("No", DialogResult.No), ("Cancel", DialogResult.Cancel) },
+            MessageBoxButtons.OKCancel => new[] { ("OK", DialogResult.OK), ("Cancel", DialogResult.Cancel) },
+            MessageBoxButtons.RetryCancel => new[] { ("Retry", DialogResult.Retry), ("Cancel", DialogResult.Cancel) },
+            _ => new[] { ("OK", DialogResult.OK) },
+        };
+        bool destructive = caption.StartsWith("Delete", StringComparison.OrdinalIgnoreCase) || caption.StartsWith("Restore", StringComparison.OrdinalIgnoreCase);
+        int x = ClientSize.Width - 24, y = ClientSize.Height - 21 - 38;
+        for (int i = labels.Length - 1; i >= 0; i--)
+        {
+            var (label, result) = labels[i];
+            var b = i == 0 ? (destructive ? Theme.DangerButton(label) : Theme.Primary(label)) : Theme.Secondary(label);
+            b.Width = Math.Max(96, b.Width);
+            x -= b.Width;
+            b.Location = new Point(x, y);
+            b.AccessibleName = label;
+            b.Click += (s, e) => { DialogResult = result; Close(); };
+            b.TabIndex = i;
+            Controls.Add(b);
+            x -= 10;
+            if (i == 0) { AcceptButtonResult = result; FirstButton = b; }
+        }
+        EscapeResult = labels.Length == 1 ? labels[0].Item2 : labels[^1].Item2;
+        AccessibleName = caption;
+        AccessibleDescription = text;
+        AccessibleRole = AccessibleRole.Dialog;
+    }
+
+    DialogResult AcceptButtonResult, EscapeResult;
+    Control FirstButton;
+
+    protected override CreateParams CreateParams
+    {
+        get { var cp = base.CreateParams; cp.ClassStyle |= 0x20000; /* CS_DROPSHADOW */ return cp; }
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        FirstButton?.Focus();
+        if (Anim.Enabled)
+        {
+            Opacity = 0;
+            int top = Top;
+            Anim.Run(this, 180, p => { if (IsDisposed) return; Opacity = p; Top = top + (int)((1 - p) * 10); });
+        }
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == Keys.Escape) { DialogResult = EscapeResult; Close(); return true; }
+        if (keyData == Keys.Enter && ActiveControl is not FlatButton) { DialogResult = AcceptButtonResult; Close(); return true; }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) _drag = e.Location; }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (e.Button == MouseButtons.Left) Location = new Point(Left + e.X - _drag.X, Top + e.Y - _drag.Y);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+        // gradient strip across the top, tinted by the kind of message
+        using (var br = Theme.Gradient(new RectangleF(0, 0, Width, 4), _tone, Theme.Mix(_tone, Color.White, 0.45f), angle: 0f))
+            g.FillRectangle(br, 0, 0, Width, 4);
+
+        // badge: soft circle with the glyph
+        var badge = new RectangleF(24, 24, 34, 34);
+        using (var soft = new SolidBrush(Theme.Mix(_tone, Color.White, 0.86f))) g.FillEllipse(soft, badge);
+        using (var ring = new Pen(Theme.Mix(_tone, Color.White, 0.6f), 1f)) g.DrawEllipse(ring, badge);
+        TextRenderer.DrawText(g, _glyph.ToString(), GlyphFont, Rectangle.Round(badge), _tone,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+
+        TextRenderer.DrawText(g, _caption, CaptionFont, new Rectangle(72, 26, Width - 96, 30), Theme.Text,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        if (_message.Length > 0)
+            TextRenderer.DrawText(g, _message, Theme.Body, _textRect, Theme.Muted, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+
+        // hairline above the buttons, and a 1px frame (the drop shadow does the rest)
+        using var line = new Pen(Theme.GridLine);
+        g.SmoothingMode = SmoothingMode.None;
+        g.DrawLine(line, 0, ClientSize.Height - 80, Width, ClientSize.Height - 80);
+        using var frame = new Pen(Theme.Border);
+        g.DrawRectangle(frame, 0, 0, Width - 1, Height - 1);
+    }
+}

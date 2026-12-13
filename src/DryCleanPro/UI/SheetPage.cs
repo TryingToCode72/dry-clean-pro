@@ -14,13 +14,15 @@ public class SheetPage : Page
     readonly Panel _scroll;
     readonly SectionView _credit, _cash, _resp;
     readonly DataGridView _totalsGrid;
-    readonly Label _sCredit, _sCash, _sResp, _sTotal, _sMult, _sDisc, _sSum, _sCut, _sCutCaption, _sPieces;
+    readonly Label _sCredit, _sCash, _sResp, _sMult, _sDisc, _sSum, _sPieces;
+    readonly HeroCard _hero;
     readonly NumericUpDown _justified;
     readonly TextBox _justNote, _weekNotes;
     Week _week;
     bool _binding;
 
     public override string Title => _week == null ? "Week" : $"Week {_week.Number}";
+    public override string Subtitle => _week == null ? "" : _week.Date.ToString("dddd d MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("en-GB"));
 
     public SheetPage(MainForm main)
     {
@@ -28,16 +30,32 @@ public class SheetPage : Page
         Padding = new Padding(24, 4, 24, 16);
 
         // ---------------- top bar
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 50, WrapContents = false, BackColor = Theme.Bg };
-        var prev = Theme.Secondary("<", (s, e) => Step(1)); prev.Width = 40; prev.Height = 34;
-        _weekPick = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 250, Font = new Font(Theme.FontName, 11f), Margin = new Padding(4, 4, 4, 0) };
-        var next = Theme.Secondary(">", (s, e) => Step(-1)); next.Width = 40; next.Height = 34;
-        var newWeek = Theme.Primary("+  New week", (s, e) => NewWeek()); newWeek.Height = 34; newWeek.Margin = new Padding(12, 0, 24, 0);
-        _date = new DateTimePicker { Format = DateTimePickerFormat.Custom, CustomFormat = "ddd dd/MM/yyyy", Width = 150, Font = new Font(Theme.FontName, 10.5f), Margin = new Padding(0, 5, 10, 0) };
-        _hebDate = new TextBox { Width = 220, Font = new Font(Theme.FontName, 10.5f), RightToLeft = RightToLeft.Yes, Margin = new Padding(0, 5, 10, 0), BorderStyle = BorderStyle.FixedSingle };
-        _number = new NumericUpDown { Minimum = 1, Maximum = 100000, Width = 70, Font = new Font(Theme.FontName, 10.5f), Margin = new Padding(0, 5, 0, 0) };
-        Label Cap(string t) => new() { Text = t, AutoSize = true, ForeColor = Theme.Muted, Font = Theme.Small, Margin = new Padding(0, 10, 4, 0) };
-        bar.Controls.AddRange(new Control[] { prev, _weekPick, next, newWeek, Cap("Date"), _date, Cap("Hebrew date"), _hebDate, Cap("Week #"), _number });
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 58, WrapContents = false, BackColor = Theme.Bg, Padding = new Padding(0, 2, 0, 0) };
+        var prev = Theme.Secondary("<", (s, e) => Step(1)); prev.Width = 38; prev.Height = 36; prev.Margin = new Padding(0, 0, 6, 0);
+        _weekPick = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Font = new Font(Theme.FontName, 10.5f), Margin = new Padding(0) };
+        var next = Theme.Secondary(">", (s, e) => Step(-1)); next.Width = 38; next.Height = 36; next.Margin = new Padding(6, 0, 0, 0);
+        var newWeek = Theme.Primary("+  New week", (s, e) => NewWeek()); newWeek.Height = 40; newWeek.Margin = new Padding(14, -2, 26, 0);
+        _date = new DateTimePicker { Format = DateTimePickerFormat.Custom, CustomFormat = "ddd dd/MM/yyyy", Width = 150, Font = new Font(Theme.FontName, 10.5f), Margin = new Padding(0, 4, 14, 0) };
+        _hebDate = new TextBox { Font = new Font(Theme.FontName, 10.5f), RightToLeft = RightToLeft.Yes };
+        _number = new NumericUpDown { Minimum = 1, Maximum = 100000, Font = new Font(Theme.FontName, 10.5f) };
+        Label Cap(string t) => new() { Text = t.ToUpperInvariant(), AutoSize = true, ForeColor = Theme.Muted, Font = Theme.Caption, Margin = new Padding(0, 12, 6, 0) };
+        var weekBox = Theme.Box(_weekPick, 260); weekBox.Margin = new Padding(0);
+        var hebBox = Theme.Box(_hebDate, 230); hebBox.Margin = new Padding(0, 0, 14, 0);
+        var numBox = Theme.Box(_number, 78); numBox.Margin = new Padding(0);
+        var dateBox = Theme.Box(_date, 160); dateBox.Margin = new Padding(0, 0, 14, 0);
+        _date.AccessibleName = "Week date"; _hebDate.AccessibleName = "Hebrew date"; _number.AccessibleName = "Week number"; _weekPick.AccessibleName = "Choose week";
+        prev.AccessibleName = "Previous week"; next.AccessibleName = "Next week";
+        var caps = new[] { Cap("Date"), Cap("Hebrew date"), Cap("Week #") };
+        bar.Controls.AddRange(new Control[] { prev, weekBox, next, newWeek, caps[0], dateBox, caps[1], hebBox, caps[2], numBox });
+        // small screens (1366 wide): drop the captions and tighten, so everything stays on one line
+        bar.Resize += (s, e) =>
+        {
+            bool narrow = bar.Width < 1240;
+            foreach (var c in caps) c.Visible = !narrow;
+            weekBox.Width = narrow ? 232 : 260;
+            hebBox.Width = narrow ? 186 : 230;
+            newWeek.Margin = new Padding(narrow ? 10 : 14, -2, narrow ? 12 : 26, 0);
+        };
 
         // ---------------- body
         var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.Bg };
@@ -46,8 +64,10 @@ public class SheetPage : Page
         Controls.Add(body);
         Controls.Add(bar);
 
-        _scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.White, Margin = new Padding(0, 0, 14, 0), Padding = new Padding(14, 8, 14, 14) };
-        body.Controls.Add(_scroll, 0, 0);
+        var sheetCard = new CardPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 16, 0), Padding = new Padding(8, 6, 8, 12) };
+        _scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.White, Padding = new Padding(10, 4, 10, 10) };
+        sheetCard.Controls.Add(_scroll);
+        body.Controls.Add(sheetCard, 0, 0);
 
         _credit = new SectionView(Section.Credit, App.Db.GetInt("blank_credit_rows"));
         _cash = new SectionView(Section.Cash, App.Db.GetInt("blank_cash_rows"));
@@ -55,7 +75,7 @@ public class SheetPage : Page
         _totalsGrid = new SheetGrid { ReadOnly = true, FooterRows = 0, RowHeadersVisible = true, TabStop = false };
         var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Color.White, Location = new Point(14, 8) };
         foreach (var v in new[] { _credit, _cash, _resp }) { v.Margin = new Padding(0, 0, 0, 14); stack.Controls.Add(v); }
-        var tLabel = new Label { Text = "Totals", Font = Theme.H2, Height = 30, AutoSize = false, Width = 300 };
+        var tLabel = new Label { Text = "Totals and multiplier", Font = Theme.H2, Height = 40, AutoSize = false, Width = 400, TextAlign = ContentAlignment.MiddleLeft };
         stack.Controls.Add(tLabel);
         stack.Controls.Add(_totalsGrid);
         _scroll.Controls.Add(stack);
@@ -72,48 +92,53 @@ public class SheetPage : Page
             v.Grid.Enter += (s, e) => ScrollIntoView(v);
         }
 
-        // ---------------- summary panel
-        var side = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(18, 14, 18, 14) };
-        body.Controls.Add(side, 1, 0);
-        var f = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = Color.White };
-        side.Controls.Add(f);
-        const int W = 290;
-        Label Line(string caption, out Label value, bool big = false)
+        // ---------------- summary column: hero on the page, numbers in one card, actions below (no cards inside cards)
+        var f = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = Theme.Bg, Padding = new Padding(0, 0, 0, 8) };
+        body.Controls.Add(f, 1, 0);
+        const int W = 300; // leaves room for a vertical scrollbar on short screens
+        _hero = new HeroCard { Width = W, Height = 138, Margin = new Padding(0, 0, 0, 6) };
+        f.Controls.Add(_hero);
+        var numbers = new CardPanel { Width = W, Padding = new Padding(18, 12, 18, 14), Margin = new Padding(0, 0, 0, 4) };
+        var nf = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Color.White };
+        numbers.Controls.Add(nf);
+        const int IW = W - 40;
+        void Line(string caption, out Label value, bool divider = true)
         {
-            var p = new Panel { Width = W, Height = big ? 40 : 26, Margin = new Padding(0), BackColor = Color.White };
-            var c = new Label { Text = caption, AutoSize = true, Font = big ? Theme.BodyBold : Theme.Body, ForeColor = big ? Theme.Text : Theme.Muted, Location = new Point(0, big ? 10 : 4) };
-            value = new Label { AutoSize = false, Width = 170, Height = p.Height, Location = new Point(W - 170, 0), TextAlign = ContentAlignment.MiddleRight, Font = big ? new Font(Theme.FontName, 15f, FontStyle.Bold) : Theme.BodyBold };
+            var p = new LinePanel { Width = IW, Height = 31, Margin = new Padding(0), Divider = divider };
+            var c = new Label { Text = caption, AutoSize = true, Font = Theme.Body, ForeColor = Theme.Muted, Location = new Point(0, 6), BackColor = Color.Transparent };
+            value = new Label { AutoSize = false, Width = 190, Height = 29, Location = new Point(IW - 190, 1), TextAlign = ContentAlignment.MiddleRight, Font = Theme.BodyBold, BackColor = Color.Transparent };
             p.Controls.Add(c); p.Controls.Add(value);
-            f.Controls.Add(p);
-            return c;
+            nf.Controls.Add(p);
         }
-        f.Controls.Add(new Label { Text = "This week", Font = Theme.H2, AutoSize = true, Margin = new Padding(0, 0, 0, 6) });
         Line("Credit", out _sCredit);
         Line("Cash", out _sCash);
         Line(Hebrew.Responsible, out _sResp);
-        Line("Total", out _sTotal, big: true);
         Line("Multiplier", out _sMult);
         Line("Discrepancy", out _sDisc);
-        f.Controls.Add(new Label { Text = "JUSTIFIED DISCREPANCY", Font = new Font(Theme.FontName, 8f, FontStyle.Bold), ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(0, 8, 0, 2) });
-        var jRow = new FlowLayoutPanel { Width = W, Height = 32, WrapContents = false, Margin = new Padding(0), BackColor = Color.White };
-        _justified = new NumericUpDown { DecimalPlaces = 2, Minimum = -100000, Maximum = 100000, Width = 90, TextAlign = HorizontalAlignment.Right, Font = Theme.Body, Margin = new Padding(0, 0, 6, 0) };
-        _justNote = new TextBox { Width = W - 100, Font = Theme.Body, PlaceholderText = "why (e.g. tallit)", BorderStyle = BorderStyle.FixedSingle };
-        jRow.Controls.Add(_justified); jRow.Controls.Add(_justNote);
-        f.Controls.Add(jRow);
         Line("Sum (unexplained)", out _sSum);
-        _sCutCaption = Line("Our cut", out _sCut, big: true);
-        Line("Orders / pieces", out _sPieces);
-        f.Controls.Add(new Label { Text = "WEEK NOTES", Font = new Font(Theme.FontName, 8f, FontStyle.Bold), ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(0, 10, 0, 2) });
-        _weekNotes = new TextBox { Width = W, Height = 48, Multiline = true, Font = Theme.Body, BorderStyle = BorderStyle.FixedSingle };
-        f.Controls.Add(_weekNotes);
+        Line("Orders / pieces", out _sPieces, divider: false);
+        nf.Controls.Add(new Label { Text = "JUSTIFIED DISCREPANCY", Font = Theme.Caption, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(0, 12, 0, 4) });
+        var jRow = new FlowLayoutPanel { Width = IW, Height = 40, WrapContents = false, Margin = new Padding(0), BackColor = Color.White };
+        _justified = new NumericUpDown { DecimalPlaces = 2, Minimum = -100000, Maximum = 100000, TextAlign = HorizontalAlignment.Right, Font = Theme.Body, AccessibleName = "Justified discrepancy" };
+        _justNote = new TextBox { Font = Theme.Body, PlaceholderText = "why (e.g. tallit)", AccessibleName = "Reason for justified discrepancy" };
+        var jb = Theme.Box(_justified, 100); jb.Margin = new Padding(0, 0, 8, 0);
+        var nb = Theme.Box(_justNote, IW - 108); nb.Margin = new Padding(0);
+        jRow.Controls.Add(jb); jRow.Controls.Add(nb);
+        nf.Controls.Add(jRow);
+        nf.Controls.Add(new Label { Text = "WEEK NOTES", Font = Theme.Caption, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(0, 10, 0, 4) });
+        _weekNotes = new TextBox { Height = 40, Multiline = true, Font = Theme.Body, AccessibleName = "Week notes" };
+        var wb = Theme.Box(_weekNotes, IW); wb.Margin = new Padding(0);
+        nf.Controls.Add(wb);
+        numbers.Height = 7 * 31 + 30 + 40 + 30 + wb.Height + 40;
+        f.Controls.Add(numbers);
 
-        FlatButton Btn(FlatButton b, int top = 8) { b.Width = W; b.Margin = new Padding(0, top, 0, 0); f.Controls.Add(b); return b; }
-        Btn(Theme.Primary("Check && print tags", (s, e) => PrintTags()), 16).Height = 44;
+        FlatButton Btn(FlatButton b, int top = 8) { b.Width = W - 4; b.Margin = new Padding(2, top, 0, 0); f.Controls.Add(b); return b; }
+        Btn(Theme.Primary("Check && print tags", (s, e) => PrintTags()), 16).Height = 48;
         Btn(Theme.Secondary("Save tags as text file", (s, e) => SaveTagsText()));
         Btn(Theme.Secondary("Print week summary", (s, e) => { if (_week != null) Reports.WeekSummary(_week, FindForm()); }));
         Btn(Theme.Secondary("Export week to Excel", (s, e) => ExportExcel()));
         Btn(Theme.Secondary("Export week as CSV", (s, e) => ExportCsv()));
-        Btn(Theme.DangerButton("Delete this week", (s, e) => DeleteWeek()), 22);
+        Btn(Theme.DangerButton("Delete this week", (s, e) => DeleteWeek()), 20);
 
         // ---------------- header events
         _weekPick.SelectedIndexChanged += (s, e) => { if (!_binding && _weekPick.SelectedItem is Db.WeekInfo wi) Open(wi.Id); };
@@ -125,6 +150,7 @@ public class SheetPage : Page
             if (autoHeb) { _week.HebrewDate = HebrewDates.Format(_week.Date); _binding = true; _hebDate.Text = _week.HebrewDate; _binding = false; }
             SaveHeader();
             RefreshWeekList();
+            _main.UpdateTitle();
         };
         _hebDate.Leave += (s, e) => { if (_week != null && _week.HebrewDate != _hebDate.Text) { _week.HebrewDate = _hebDate.Text.Trim(); SaveHeader(); } };
         _number.ValueChanged += (s, e) =>
@@ -219,7 +245,7 @@ public class SheetPage : Page
             Open(existing.Id);
             return;
         }
-        if (MessageBox.Show(FindForm(), $"Start Week {App.Db.NextWeekNumber()} for {date:dddd d MMMM yyyy}?\n\nYou can change the date afterwards.",
+        if (Ask.Show(FindForm(), $"Start Week {App.Db.NextWeekNumber()} for {date:dddd d MMMM yyyy}?\n\nYou can change the date afterwards.",
                 "New week", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
         var w = App.Db.CreateWeek(date);
         Open(w.Id);
@@ -229,7 +255,7 @@ public class SheetPage : Page
     void DeleteWeek()
     {
         if (_week == null) return;
-        if (MessageBox.Show(FindForm(), $"Delete Week {_week.Number} ({_week.Date:d MMM yyyy}) and all its orders?\n\nThis cannot be undone.", "Delete week",
+        if (Ask.Show(FindForm(), $"Delete Week {_week.Number} ({_week.Date:d MMM yyyy}) and all its orders?\n\nThis cannot be undone.", "Delete week",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         App.Db.DeleteWeek(_week.Id);
         _week = null;
@@ -279,15 +305,12 @@ public class SheetPage : Page
         _sCash.Text = App.Money(s.Cash.Price);
         _sResp.Text = App.Money(s.Responsible.Price) + (inc ? "" : " (not in total)");
         _sResp.ForeColor = inc ? Theme.Text : Theme.Muted;
-        _sTotal.Text = App.Money(s.Total);
         _sMult.Text = App.Money(s.All.MultiplierSum);
         _sDisc.Text = App.Money(s.Discrepancy);
         _sDisc.ForeColor = s.Discrepancy == 0 ? Theme.Text : Theme.Warning;
         _sSum.Text = App.Money(s.Unexplained);
         _sSum.ForeColor = s.Unexplained == 0 ? Theme.Success : Theme.Danger;
-        _sCutCaption.Text = $"Our cut ({_week.CutPercent:0.##}%)";
-        _sCut.Text = App.Money(s.OurCut);
-        _sCut.ForeColor = Theme.Accent;
+        _hero.Set(s.OurCut, s.Total, _week.CutPercent);
         _sPieces.Text = $"{s.All.Orders} / {s.All.Pieces}";
 
         if (_totalsGrid.Tag is List<Garment> cols && _totalsGrid.Rows.Count == 2)
@@ -311,7 +334,7 @@ public class SheetPage : Page
         var problems = TagBuilder.Check(_week, App.Garments, App.Customers);
         if (problems.Count == 0) return true;
         var text = string.Join("\n", problems.Take(25).Select(p => "• " + p)) + (problems.Count > 25 ? $"\n…and {problems.Count - 25} more" : "");
-        return MessageBox.Show(FindForm(), $"Please check these before you {action}:\n\n{text}\n\n{action[..1].ToUpper() + action[1..]} anyway?",
+        return Ask.Show(FindForm(), $"Please check these before you {action}:\n\n{text}\n\n{action[..1].ToUpper() + action[1..]} anyway?",
             "Check the sheet", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
     }
 
@@ -344,7 +367,7 @@ public class SheetPage : Page
             SheetExport.ExportWeek(_week, App.Garments, App.Db.GetBool("include_responsible"), dlg.FileName);
             Toast.Show(FindForm(), "Exported to Excel");
         }
-        catch (IOException ex) { MessageBox.Show(FindForm(), "Could not save. Is the file open in Excel?\n\n" + ex.Message, "Export", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        catch (IOException ex) { Ask.Show(FindForm(), "Could not save. Is the file open in Excel?\n\n" + ex.Message, "Export", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
     }
 
     void ExportCsv()
@@ -357,6 +380,77 @@ public class SheetPage : Page
             File.WriteAllText(dlg.FileName, SheetExport.WeekCsv(_week, App.Garments, App.Db.GetBool("include_responsible")), new System.Text.UTF8Encoding(true));
             Toast.Show(FindForm(), "CSV saved");
         }
-        catch (IOException ex) { MessageBox.Show(FindForm(), "Could not save. Is the file open?\n\n" + ex.Message, "Export", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        catch (IOException ex) { Ask.Show(FindForm(), "Could not save. Is the file open?\n\n" + ex.Message, "Export", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+    }
+}
+
+/// <summary>The gradient card at the top of the summary: our cut (counts up when it changes) and the week's total.</summary>
+public class HeroCard : Control
+{
+    decimal _cut, _total, _shownCut, _shownTotal, _pct = 22;
+    static readonly Font BigFont = new(Theme.FontName, 25f, FontStyle.Bold);
+    static readonly Font CapFont = new(Theme.FontName, 8f, FontStyle.Bold);
+    static readonly Font TotFont = new(Theme.FontName, 11f, FontStyle.Bold);
+    public HeroCard()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+    }
+    public void Set(decimal cut, decimal total, decimal pct)
+    {
+        _pct = pct;
+        decimal fromCut = _shownCut, fromTotal = _shownTotal;
+        _cut = cut; _total = total;
+        AccessibleName = $"Our cut {App.Money(cut)} of {App.Money(total)} taken in this week";
+        Anim.Run(this, fromCut == cut && fromTotal == total ? 0 : 650, p =>
+        {
+            _shownCut = fromCut + (cut - fromCut) * (decimal)p;
+            _shownTotal = fromTotal + (total - fromTotal) * (decimal)p;
+            if (p >= 1) { _shownCut = cut; _shownTotal = total; }
+            if (!IsDisposed) Invalidate();
+        });
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Parent?.BackColor ?? Color.White);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        var r = new RectangleF(1, 0, Width - 3, Height - 7);
+        Theme.Shadow(g, r, 14, 26, Theme.Accent);
+        using var path = Theme.Rounded(r, 14);
+        using (var br = Theme.Gradient(r, Color.FromArgb(17, 64, 72), Theme.Accent, Color.FromArgb(8, 145, 178), 25f)) g.FillPath(br, path);
+        // decorative soft circles
+        g.SetClip(path);
+        using (var c1 = new SolidBrush(Color.FromArgb(28, 255, 255, 255))) g.FillEllipse(c1, r.Right - 110, r.Y - 50, 170, 170);
+        using (var c2 = new SolidBrush(Color.FromArgb(18, 255, 255, 255))) g.FillEllipse(c2, r.Right - 60, r.Bottom - 50, 110, 110);
+        g.ResetClip();
+        var white = Color.White;
+        var soft = Color.FromArgb(207, 241, 248);
+        TextRenderer.DrawText(g, $"THIS WEEK  ·  OUR CUT {_pct:0.##}%", CapFont, new Point(18, 16), soft);
+        TextRenderer.DrawText(g, App.Money(Math.Round(_shownCut, 2)), BigFont, new Point(14, 34), white);
+        // bottom strip: total taken in
+        var strip = new RectangleF(r.X + 12, r.Bottom - 40, r.Width - 24, 30);
+        using (var sp = Theme.Rounded(strip, 8))
+        using (var sb = new SolidBrush(Color.FromArgb(38, 255, 255, 255))) g.FillPath(sb, sp);
+        if (_total == 0 && _shownTotal == 0)
+        {
+            TextRenderer.DrawText(g, "No orders yet. Type the first one in Credit or Cash.", Theme.Small, new Rectangle((int)strip.X, (int)strip.Y, (int)strip.Width, (int)strip.Height), soft,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+            return;
+        }
+        TextRenderer.DrawText(g, "Total taken in", Theme.Small, new Rectangle((int)strip.X + 10, (int)strip.Y, 140, (int)strip.Height), soft, TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g, App.Money(Math.Round(_shownTotal, 2)), TotFont, new Rectangle((int)strip.X, (int)strip.Y, (int)strip.Width - 10, (int)strip.Height), white,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+    }
+}
+
+/// <summary>A summary row with a hairline under it.</summary>
+public class LinePanel : Panel
+{
+    public bool Divider { get; set; } = true;
+    public LinePanel() { BackColor = Color.White; DoubleBuffered = true; }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (Divider) using (var p = new Pen(Theme.GridLine)) e.Graphics.DrawLine(p, 0, Height - 1, Width, Height - 1);
     }
 }

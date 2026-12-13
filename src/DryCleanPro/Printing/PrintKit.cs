@@ -36,7 +36,7 @@ public static class PrintKit
         if (!string.IsNullOrEmpty(renderDir)) { RenderToPngs(doc, renderDir); return; }
         if (PrinterSettings.InstalledPrinters.Count == 0)
         {
-            MessageBox.Show(owner, "No printer is installed on this computer. Add a printer in Windows Settings (or turn on \"Microsoft Print to PDF\") and try again.",
+            DryCleanPro.UI.Ask.Show(owner, "No printer is installed on this computer. Add a printer in Windows Settings (or turn on \"Microsoft Print to PDF\") and try again.",
                 "Print", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -48,7 +48,7 @@ public static class PrintKit
         try { dlg.ShowDialog(owner); }
         catch (InvalidPrinterException)
         {
-            MessageBox.Show(owner, "No printer is installed. Add a printer in Windows (or \"Microsoft Print to PDF\") and try again.",
+            DryCleanPro.UI.Ask.Show(owner, "No printer is installed. Add a printer in Windows (or \"Microsoft Print to PDF\") and try again.",
                 "Print", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
     }

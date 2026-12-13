@@ -16,6 +16,7 @@ public class BooksPage : Page
     List<Period> _allPeriods = new();
     bool _binding;
     public override string Title => "Books";
+    public override string Subtitle => "Weeks, settlement periods and what is still owed";
 
     public BooksPage(MainForm main)
     {
@@ -38,16 +39,18 @@ public class BooksPage : Page
         var hist = new CardPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 14), Padding = new Padding(16, 10, 16, 8) };
         var hLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 3, BackColor = Color.White };
         hLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        hLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 120));
+        hLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 128));
         hLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         hLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _historic = Money(); _paid = Money();
         _profit = Theme.Label("", Theme.BodyBold); _gain = Theme.Label("", Theme.BodyBold); _totalGain = Theme.Label("", Theme.BodyBold);
-        hLayout.Controls.Add(Theme.Label("Historic received", Theme.Small, Theme.Muted), 0, 0); hLayout.Controls.Add(_historic, 1, 0);
-        hLayout.Controls.Add(Theme.Label("We paid", Theme.Small, Theme.Muted), 0, 1); hLayout.Controls.Add(_paid, 1, 1);
+        hLayout.Controls.Add(Theme.Label("Historic received", Theme.Small, Theme.Muted), 0, 0); hLayout.Controls.Add(Theme.Box(_historic, 120), 1, 0);
+        hLayout.Controls.Add(Theme.Label("We paid", Theme.Small, Theme.Muted), 0, 1); hLayout.Controls.Add(Theme.Box(_paid, 120), 1, 1);
         hLayout.Controls.Add(Theme.Label("Profit", Theme.Small, Theme.Muted), 2, 0); hLayout.Controls.Add(_profit, 3, 0);
         hLayout.Controls.Add(Theme.Label("Gain", Theme.Small, Theme.Muted), 2, 1); hLayout.Controls.Add(_gain, 3, 1);
         hLayout.Controls.Add(Theme.Label("Total gain", Theme.Small, Theme.Muted), 2, 2); hLayout.Controls.Add(_totalGain, 3, 2);
+        for (int r = 0; r < 3; r++) hLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 33.34f));
+        foreach (Control c in hLayout.Controls) { c.Anchor = AnchorStyles.Left; c.Margin = new Padding(0, 0, 10, 0); }
         hist.Controls.Add(hLayout);
         tiles.Controls.Add(hist, 4, 0);
         root.Controls.Add(tiles, 0, 0);
@@ -102,7 +105,7 @@ public class BooksPage : Page
 
     static Control Card(string title, string sub, Control grid, Padding margin, params FlatButton[] buttons)
     {
-        var card = new CardPanel { Dock = DockStyle.Fill, Margin = margin, Padding = new Padding(1, 62, 1, 1) };
+        var card = new CardPanel { Dock = DockStyle.Fill, Margin = margin, Padding = new Padding(6, 64, 7, 12) };
         var t = Theme.Label(title, Theme.H2); t.Location = new Point(18, 10);
         var s = Theme.Label(sub, Theme.Small, Theme.Muted); s.Location = new Point(19, 36);
         var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 56, Padding = new Padding(14, 10, 0, 0), BackColor = Color.White, WrapContents = false };
@@ -224,7 +227,7 @@ public class BooksPage : Page
         if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
         int a = (int)Math.Min(f.Value, t.Value), b = (int)Math.Max(f.Value, t.Value);
         var clash = _allPeriods.FirstOrDefault(p => a <= p.ToWeek && b >= p.FromWeek);
-        if (clash != null && MessageBox.Show(FindForm(), $"Weeks {a}–{b} overlap {clash.Name}. Create anyway?", "New period", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+        if (clash != null && Ask.Show(FindForm(), $"Weeks {a}–{b} overlap {clash.Name}. Create anyway?", "New period", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
             return;
         App.Db.SavePeriod(new Period { Name = $"Totals {a}-{b}", FromWeek = a, ToWeek = b });
         OnShown();
@@ -234,7 +237,7 @@ public class BooksPage : Page
     {
         if (_periods.CurrentCell == null || _periods.CurrentCell.RowIndex >= _allPeriods.Count) return;
         var p = _allPeriods[_periods.CurrentCell.RowIndex];
-        if (MessageBox.Show(FindForm(), $"Delete {p.Name}? The weeks themselves are kept.", "Delete period", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        if (Ask.Show(FindForm(), $"Delete {p.Name}? The weeks themselves are kept.", "Delete period", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         App.Db.DeletePeriod(p.Id);
         OnShown();
     }
@@ -243,7 +246,7 @@ public class BooksPage : Page
     {
         if (_periods.CurrentCell == null || _periods.CurrentCell.RowIndex >= _allPeriods.Count)
         {
-            MessageBox.Show(FindForm(), "Select a period first.", "Print", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Ask.Show(FindForm(), "Select a period first.", "Print", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         Reports.PeriodStatement(_allPeriods[_periods.CurrentCell.RowIndex], _allWeeks, FindForm());
@@ -257,18 +260,18 @@ public class BooksPage : Page
         try { res = SheetImport.Read(dlg.FileName, App.Garments, App.Db.GetDecimal("cut_percent")); }
         catch (Exception ex)
         {
-            MessageBox.Show(FindForm(), "Could not read that file. If it is open in Excel, close it and try again.\n\n" + ex.Message, "Import", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Ask.Show(FindForm(), "Could not read that file. If it is open in Excel, close it and try again.\n\n" + ex.Message, "Import", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         var summary = $"Found {res.Weeks.Count} weeks and {res.Periods.Count} Totals sheets.";
         if (res.Weeks.Count > 0) summary += $"\nWeeks {res.Weeks.Min(w => w.Number)}–{res.Weeks.Max(w => w.Number)}, {res.Weeks.Min(w => w.Date):d MMM yyyy} to {res.Weeks.Max(w => w.Date):d MMM yyyy}.";
         if (res.Messages.Count > 0) summary += "\n\nNotes:\n" + string.Join("\n", res.Messages.Take(10));
-        if (MessageBox.Show(FindForm(), summary + "\n\nImport them? Weeks already in the app (same date) are skipped.", "Import",
+        if (Ask.Show(FindForm(), summary + "\n\nImport them? Weeks already in the app (same date) are skipped.", "Import",
                 MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
         var (weeks, periods, skipped) = SheetImport.SaveInto(App.Db, res);
         App.Reload();
         OnShown();
-        MessageBox.Show(FindForm(), $"Imported {weeks} weeks and {periods} periods." + (skipped.Count > 0 ? "\n\nSkipped:\n" + string.Join("\n", skipped.Take(15)) : ""),
+        Ask.Show(FindForm(), $"Imported {weeks} weeks and {periods} periods." + (skipped.Count > 0 ? "\n\nSkipped:\n" + string.Join("\n", skipped.Take(15)) : ""),
             "Import", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
@@ -281,6 +284,6 @@ public class BooksPage : Page
             SheetExport.ExportWorkbook(App.Db, dlg.FileName);
             Toast.Show(FindForm(), "Workbook exported");
         }
-        catch (IOException ex) { MessageBox.Show(FindForm(), "Could not save. Is the file open in Excel?\n\n" + ex.Message, "Export", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        catch (IOException ex) { Ask.Show(FindForm(), "Could not save. Is the file open in Excel?\n\n" + ex.Message, "Export", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
     }
 }

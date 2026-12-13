@@ -1,30 +1,56 @@
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using DryClean.Core;
 
 namespace DryCleanPro.UI;
 
+/// <summary>
+/// Colours, fonts and the shared controls. One place, so every page gets the same look.
+/// The look: deep indigo sidebar, indigo → violet gradients for anything important, soft white cards on a cool grey page.
+/// </summary>
 public static class Theme
 {
-    public static readonly Color Sidebar = Color.FromArgb(15, 23, 42);
-    public static readonly Color SidebarHover = Color.FromArgb(30, 41, 59);
-    public static readonly Color SidebarText = Color.FromArgb(203, 213, 225);
-    public static readonly Color Accent = Color.FromArgb(37, 99, 235);
-    public static readonly Color AccentDark = Color.FromArgb(29, 78, 216);
-    public static readonly Color AccentLight = Color.FromArgb(219, 234, 254);
-    public static readonly Color Bg = Color.FromArgb(241, 245, 249);
+    // brand: "fresh press". Deep ink, clean water cyan → teal, a hint of mint. Chosen for a cleaner, not a generic purple SaaS.
+    public static readonly Color Accent = Color.FromArgb(14, 116, 144);     // cyan 700 (white text 5.4:1)
+    public static readonly Color Accent2 = Color.FromArgb(15, 118, 110);    // teal 700
+    public static readonly Color Accent3 = Color.FromArgb(5, 150, 105);     // emerald 600 (edge of the hero gradient)
+    public static readonly Color AccentBright = Color.FromArgb(6, 182, 212);// cyan 500 (glows, focus rings)
+    public static readonly Color AccentDark = Color.FromArgb(21, 94, 117);  // cyan 800
+    public static readonly Color AccentLight = Color.FromArgb(236, 254, 255);
+    public static readonly Color AccentSoft = Color.FromArgb(207, 250, 254);
+    public static readonly Color Money = Color.FromArgb(4, 120, 87);        // emerald 700, for cash
+
+    // surfaces
+    public static readonly Color Bg = Color.FromArgb(243, 247, 249);
     public static readonly Color Card = Color.White;
-    public static readonly Color Border = Color.FromArgb(226, 232, 240);
-    public static readonly Color Text = Color.FromArgb(15, 23, 42);
-    public static readonly Color Muted = Color.FromArgb(100, 116, 139);
-    public static readonly Color Success = Color.FromArgb(22, 163, 74);
-    public static readonly Color Warning = Color.FromArgb(217, 119, 6);
-    public static readonly Color Danger = Color.FromArgb(220, 38, 38);
+    public static readonly Color Border = Color.FromArgb(222, 231, 236);
+    public static readonly Color GridLine = Color.FromArgb(232, 238, 242);
+    public static readonly Color HeaderBg = Color.FromArgb(246, 250, 251);
+
+    // sidebar
+    public static readonly Color Sidebar = Color.FromArgb(9, 33, 43);
+    public static readonly Color SidebarTop = Color.FromArgb(7, 24, 33);
+    public static readonly Color SidebarBottom = Color.FromArgb(10, 52, 62);
+    public static readonly Color SidebarHover = Color.FromArgb(20, 58, 70);
+    public static readonly Color SidebarText = Color.FromArgb(178, 206, 214);
+
+    // text and states
+    public static readonly Color Text = Color.FromArgb(12, 30, 40);
+    public static readonly Color Muted = Color.FromArgb(90, 112, 124);      // 5:1 on white
+    public static readonly Color Faint = Color.FromArgb(190, 204, 211);
+    public static readonly Color Success = Color.FromArgb(4, 120, 87);
+    public static readonly Color Warning = Color.FromArgb(180, 83, 9);
+    public static readonly Color Danger = Color.FromArgb(190, 18, 60);
 
     public const string FontName = "Segoe UI";
+    public static readonly string SemiName = FontFamily.Families.Any(f => f.Name == "Segoe UI Semibold") ? "Segoe UI Semibold" : FontName;
     public static readonly Font Body = new(FontName, 10f);
-    public static readonly Font BodyBold = new(FontName, 10f, FontStyle.Bold);
+    public static readonly Font BodyBold = new(SemiName, 10f, SemiName == FontName ? FontStyle.Bold : FontStyle.Regular);
     public static readonly Font Small = new(FontName, 8.75f);
-    public static readonly Font H1 = new(FontName, 18f, FontStyle.Bold);
+    public static readonly Font Caption = new(FontName, 8f, FontStyle.Bold);
+    public static readonly Font H1 = new(FontName, 21f, FontStyle.Bold);
     public static readonly Font H2 = new(FontName, 12.5f, FontStyle.Bold);
     public static readonly Font Big = new(FontName, 22f, FontStyle.Bold);
     public static readonly Font Icon = new("Segoe MDL2 Assets", 12f);
@@ -34,7 +60,7 @@ public static class Theme
     public static GraphicsPath Rounded(RectangleF r, float radius)
     {
         var p = new GraphicsPath();
-        float d = radius * 2;
+        float d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
         if (d <= 0) { p.AddRectangle(r); return p; }
         p.AddArc(r.X, r.Y, d, d, 180, 90);
         p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
@@ -44,11 +70,42 @@ public static class Theme
         return p;
     }
 
+    public static Color Mix(Color a, Color b, float t) => Color.FromArgb(
+        (int)(a.A + (b.A - a.A) * t), (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+
+    /// <summary>Indigo → violet (→ pink) brush across a rectangle.</summary>
+    public static LinearGradientBrush Gradient(RectangleF r, Color a, Color b, Color? c = null, float angle = 20f)
+    {
+        if (r.Width < 1) r.Width = 1;
+        if (r.Height < 1) r.Height = 1;
+        var br = new LinearGradientBrush(r, a, b, angle);
+        if (c is Color cc)
+            br.InterpolationColors = new ColorBlend { Colors = new[] { a, b, cc }, Positions = new[] { 0f, 0.55f, 1f } };
+        return br;
+    }
+
+    /// <summary>Soft drop shadow under a rounded rectangle: a few faint layers, no blur needed.</summary>
+    public static void Shadow(Graphics g, RectangleF r, float radius, int strength = 10, Color? tint = null)
+    {
+        var t = tint ?? Color.FromArgb(16, 42, 54);
+        for (int i = 4; i >= 1; i--)
+        {
+            using var path = Rounded(new RectangleF(r.X - i * 0.5f, r.Y + i, r.Width + i, r.Height + i * 0.6f), radius + i);
+            using var b = new SolidBrush(Color.FromArgb(Math.Max(1, strength - i * 2), t));
+            g.FillPath(b, path);
+        }
+    }
+
     // ---------- factories ----------
-    public static FlatButton Primary(string text, EventHandler onClick = null) => MakeButton(text, Accent, AccentDark, Color.White, onClick);
-    public static FlatButton Secondary(string text, EventHandler onClick = null) => MakeButton(text, Color.White, Color.FromArgb(241, 245, 249), Text, onClick, Border);
-    public static FlatButton DangerButton(string text, EventHandler onClick = null) => MakeButton(text, Color.White, Color.FromArgb(254, 242, 242), Danger, onClick, Color.FromArgb(254, 202, 202));
-    public static FlatButton SuccessButton(string text, EventHandler onClick = null) => MakeButton(text, Success, Color.FromArgb(21, 128, 61), Color.White, onClick);
+    public static FlatButton Primary(string text, EventHandler onClick = null)
+    {
+        var b = MakeButton(text, Accent, AccentDark, Color.White, onClick);
+        b.Gradient = true;
+        return b;
+    }
+    public static FlatButton Secondary(string text, EventHandler onClick = null) => MakeButton(text, Color.White, AccentLight, Text, onClick, Border);
+    public static FlatButton DangerButton(string text, EventHandler onClick = null) => MakeButton(text, Color.White, Color.FromArgb(255, 241, 244), Danger, onClick, Color.FromArgb(254, 205, 211));
+    public static FlatButton SuccessButton(string text, EventHandler onClick = null) => MakeButton(text, Success, Color.FromArgb(4, 120, 87), Color.White, onClick);
 
     static FlatButton MakeButton(string text, Color back, Color hover, Color fore, EventHandler onClick, Color? border = null)
     {
@@ -58,8 +115,7 @@ public static class Theme
             BorderColor = border ?? back, Font = BodyBold, Height = 38, AutoSize = false,
             Cursor = Cursors.Hand, Margin = new Padding(0, 0, 8, 0),
         };
-        using (var g = b.CreateGraphics())
-            b.Width = Math.Max(96, (int)g.MeasureString(text, BodyBold).Width + 36);
+        b.Width = Math.Max(96, TextRenderer.MeasureText(text.Replace("&&", "&"), BodyBold).Width + 40);
         if (onClick != null) b.Click += onClick;
         return b;
     }
@@ -71,7 +127,7 @@ public static class Theme
 
     public static Label FieldLabel(string text) => new()
     {
-        Text = text.ToUpperInvariant(), Font = new Font(FontName, 8f, FontStyle.Bold), ForeColor = Muted,
+        Text = text.ToUpperInvariant(), Font = Caption, ForeColor = Muted,
         AutoSize = true, Margin = new Padding(0, 8, 0, 3), BackColor = Color.Transparent,
     };
 
@@ -81,19 +137,22 @@ public static class Theme
         BackColor = Color.White, ForeColor = Text,
     };
 
+    /// <summary>Puts a borderless input inside a rounded box that lights up indigo while you type in it.</summary>
+    public static InputBox Box(Control input, int width) => new(input, width);
+
     public static void StyleGrid(DataGridView g)
     {
         g.BackgroundColor = Card;
         g.BorderStyle = BorderStyle.None;
         g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-        g.GridColor = Border;
+        g.GridColor = GridLine;
         g.EnableHeadersVisualStyles = false;
         g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
         g.ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle
         {
-            BackColor = Color.FromArgb(248, 250, 252), ForeColor = Muted, Font = new Font(FontName, 8.25f, FontStyle.Bold),
-            SelectionBackColor = Color.FromArgb(248, 250, 252), SelectionForeColor = Muted,
-            Padding = new Padding(3, 0, 3, 0), Alignment = DataGridViewContentAlignment.MiddleLeft,
+            BackColor = HeaderBg, ForeColor = Muted, Font = Caption,
+            SelectionBackColor = HeaderBg, SelectionForeColor = Muted,
+            Padding = new Padding(8, 0, 6, 0), Alignment = DataGridViewContentAlignment.MiddleLeft,
         };
         g.ColumnHeadersHeight = 40;
         g.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
@@ -102,7 +161,7 @@ public static class Theme
             BackColor = Card, ForeColor = Text, Font = Body, SelectionBackColor = AccentLight,
             SelectionForeColor = Text, Padding = new Padding(8, 0, 8, 0),
         };
-        g.RowTemplate.Height = 42;
+        g.RowTemplate.Height = 40;
         g.RowHeadersVisible = false;
         g.AllowUserToResizeRows = false;
         g.AllowUserToAddRows = false;
@@ -111,16 +170,74 @@ public static class Theme
         g.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
         g.Font = Body;
         typeof(DataGridView).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.SetValue(g, true);
+        // hover row tint
+        int hot = -1;
+        g.CellMouseEnter += (s, e) => { if (e.RowIndex == hot) return; int old = hot; hot = e.RowIndex; if (old >= 0 && old < g.RowCount) g.InvalidateRow(old); if (hot >= 0) g.InvalidateRow(hot); };
+        g.MouseLeave += (s, e) => { int old = hot; hot = -1; if (old >= 0 && old < g.RowCount) g.InvalidateRow(old); };
+        g.RowPrePaint += (s, e) =>
+        {
+            if (e.RowIndex == hot && !g.Rows[e.RowIndex].Selected)
+                using (var b = new SolidBrush(Color.FromArgb(248, 252, 253))) e.Graphics.FillRectangle(b, e.RowBounds);
+        };
     }
-
 }
 
-/// <summary>Flat, rounded button with hover color.</summary>
+/// <summary>
+/// One shared animation clock. It only ticks while something is moving, so an idle window costs nothing.
+/// Animations are skipped on remote desktop sessions and when Windows has animations turned off.
+/// </summary>
+public static class Anim
+{
+    public static bool Enabled { get; set; } = SystemInformation.UIEffectsEnabled && !SystemInformation.TerminalServerSession && WindowsAnimationsOn();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool SystemParametersInfo(int action, int param, out bool value, int winIni);
+    /// <summary>Windows Settings > Accessibility > Visual effects > "Animation effects".</summary>
+    static bool WindowsAnimationsOn()
+    {
+        try { return !SystemParametersInfo(0x1042 /* SPI_GETCLIENTAREAANIMATION */, 0, out bool on, 0) || on; }
+        catch { return true; }
+    }
+    static readonly System.Windows.Forms.Timer Clock = new() { Interval = 15 };
+    static readonly List<Tween> Running = new();
+    sealed class Tween { public object Key; public Stopwatch Watch; public int Ms; public Action<float> Step; public Action Done; }
+
+    static Anim()
+    {
+        Clock.Tick += (s, e) =>
+        {
+            foreach (var t in Running.ToArray())
+            {
+                float p = Math.Min(1f, (float)t.Watch.Elapsed.TotalMilliseconds / t.Ms);
+                try { t.Step(EaseOut(p)); } catch (ObjectDisposedException) { p = 1; }
+                if (p >= 1) { Running.Remove(t); t.Done?.Invoke(); }
+            }
+            if (Running.Count == 0) Clock.Stop();
+        };
+    }
+
+    /// <summary>Runs step(0..1, eased) over ms. A new run with the same key replaces the old one.</summary>
+    public static void Run(object key, int ms, Action<float> step, Action done = null)
+    {
+        if (key != null) Running.RemoveAll(t => ReferenceEquals(t.Key, key));
+        if (!Enabled || ms <= 0) { step(1); done?.Invoke(); return; }
+        Running.Add(new Tween { Key = key, Watch = Stopwatch.StartNew(), Ms = ms, Step = step, Done = done });
+        step(0);
+        if (!Clock.Enabled) Clock.Start();
+    }
+
+    public static float EaseOut(float t) => 1 - (1 - t) * (1 - t) * (1 - t);
+}
+
+/// <summary>Rounded button. Primary buttons are an indigo → violet gradient with a soft glow; hover fades in smoothly.</summary>
 public class FlatButton : Control
 {
     public Color BaseColor { get; set; } = Theme.Accent;
     public Color HoverColor { get; set; } = Theme.AccentDark;
     public Color BorderColor { get; set; } = Theme.Accent;
+    public bool Gradient { get; set; }
+    public float Radius { get; set; } = 10;
+    float _hot;
     bool _hover, _down;
 
     public FlatButton()
@@ -131,8 +248,14 @@ public class FlatButton : Control
         TabStop = true;
     }
 
-    protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { _hover = false; _down = false; Invalidate(); base.OnMouseLeave(e); }
+    void Fade(bool on)
+    {
+        _hover = on;
+        float from = _hot;
+        Anim.Run(this, 160, p => { _hot = from + ((on ? 1 : 0) - from) * p; if (!IsDisposed) Invalidate(); });
+    }
+    protected override void OnMouseEnter(EventArgs e) { Fade(true); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { _down = false; Fade(false); base.OnMouseLeave(e); }
     protected override void OnMouseDown(MouseEventArgs e) { _down = true; Invalidate(); base.OnMouseDown(e); }
     protected override void OnMouseUp(MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }
     protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
@@ -149,22 +272,44 @@ public class FlatButton : Control
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        var fill = !Enabled ? Color.FromArgb(226, 232, 240) : (_hover || _down ? HoverColor : BaseColor);
-        using (var path = Theme.Rounded(r, 8))
+        float lift = _down ? 0 : _hot * 1f;
+        // primary buttons sit on a soft coloured glow that grows on hover
+        var r = Gradient ? new RectangleF(1, 1 - lift, Width - 2, Height - 5) : new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        if (Gradient && Enabled)
+            Theme.Shadow(g, r, Radius, (int)(14 + 14 * _hot), Theme.AccentBright);
+        using var path = Theme.Rounded(r, Radius);
+        if (!Enabled)
+            using (var b = new SolidBrush(Color.FromArgb(232, 234, 242))) g.FillPath(b, path);
+        else if (Gradient)
         {
-            using (var b = new SolidBrush(fill)) g.FillPath(b, path);
-            using var p = new Pen(Focused ? Theme.Accent : BorderColor, Focused ? 2 : 1);
+            var a = Theme.Mix(Theme.Accent, Color.FromArgb(8, 145, 178), _hot);
+            var b2 = Theme.Mix(Theme.Accent2, Color.FromArgb(13, 148, 136), _hot);
+            if (_down) { a = Theme.AccentDark; b2 = Color.FromArgb(17, 94, 89); }
+            using var br = Theme.Gradient(r, a, b2, angle: 0f);
+            g.FillPath(br, path);
+            // glossy top highlight
+            using var hl = new LinearGradientBrush(r, Color.FromArgb(40, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f);
+            g.FillPath(hl, path);
+        }
+        else
+        {
+            using var b = new SolidBrush(Theme.Mix(BaseColor, HoverColor, _down ? 1 : _hot));
+            g.FillPath(b, path);
+            using var p = new Pen(Theme.Mix(BorderColor, Focused ? Theme.Accent : Theme.Mix(BorderColor, Theme.Accent, 0.35f), Focused ? 1 : _hot), 1);
             g.DrawPath(p, path);
         }
-        TextRenderer.DrawText(g, Text, Font, ClientRectangle, Enabled ? ForeColor : Theme.Muted,
+        if (Focused && Gradient)
+            using (var p = new Pen(Color.FromArgb(160, 255, 255, 255), 1.5f)) g.DrawPath(p, Theme.Rounded(RectangleF.Inflate(r, -2, -2), Radius - 2));
+        var tr = Rectangle.Round(r);
+        TextRenderer.DrawText(g, Text, Font, tr, Enabled ? ForeColor : Theme.Muted,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
     }
 }
 
-/// <summary>White rounded card container.</summary>
+/// <summary>White rounded card with a soft shadow.</summary>
 public class CardPanel : Panel
 {
+    public float Radius { get; set; } = 14;
     public CardPanel()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
@@ -172,46 +317,133 @@ public class CardPanel : Panel
         Padding = new Padding(20);
     }
 
+    /// <summary>The card itself, inside the control (the edges hold the shadow).</summary>
+    protected RectangleF Body => new(2.5f, 1.5f, Width - 5.5f, Height - 7f);
+
     protected override void OnPaintBackground(PaintEventArgs e)
     {
-        var parentBg = Parent?.BackColor ?? Theme.Bg;
-        e.Graphics.Clear(parentBg);
-        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        using var path = Theme.Rounded(r, 12);
-        using (var b = new SolidBrush(BackColor)) e.Graphics.FillPath(b, path);
+        var g = e.Graphics;
+        g.Clear(Parent?.BackColor ?? Theme.Bg);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        Theme.Shadow(g, Body, Radius, 9);
+        using var path = Theme.Rounded(Body, Radius);
+        using (var b = new SolidBrush(BackColor)) g.FillPath(b, path);
         using var p = new Pen(Theme.Border);
-        e.Graphics.DrawPath(p, path);
+        g.DrawPath(p, path);
     }
 }
 
-/// <summary>A KPI tile: small caption and a big number.</summary>
+/// <summary>A KPI tile: caption, a big number that counts up when it changes, and a small note. Coloured gradient strip on top.</summary>
 public class StatTile : CardPanel
 {
     readonly Label _caption, _value, _sub;
+    static readonly Regex Number = new(@"-?[\d,]+(\.\d+)?", RegexOptions.Compiled);
+    string _target = "0";
     public StatTile(string caption, Color accent)
     {
-        Height = 112;
+        Height = 118;
         Padding = new Padding(20, 16, 20, 12);
-        _caption = Theme.Label(caption.ToUpperInvariant(), new Font(Theme.FontName, 8.5f, FontStyle.Bold), Theme.Muted);
+        _caption = Theme.Label(caption.ToUpperInvariant(), Theme.Caption, Theme.Muted);
         _value = Theme.Label("0", Theme.Big);
         _sub = Theme.Label("", Theme.Small, Theme.Muted);
-        _caption.Location = new Point(22, 16);
-        _value.Location = new Point(18, 36);
-        _sub.Location = new Point(22, 80);
+        _caption.Location = new Point(22, 22);
+        _value.Location = new Point(18, 42);
+        _sub.Location = new Point(22, 86);
         Controls.AddRange(new Control[] { _caption, _value, _sub });
         AccentColor = accent;
     }
     public Color AccentColor { get; set; }
-    public string Value { get => _value.Text; set => _value.Text = value; }
+    public string Value
+    {
+        get => _target;
+        set
+        {
+            var old = _value.Text;
+            _target = value;
+            var mNew = Number.Match(value ?? "");
+            var mOld = Number.Match(old ?? "");
+            if (!mNew.Success || !decimal.TryParse(mNew.Value.Replace(",", ""), NumberStyles.Number, CultureInfo.InvariantCulture, out var to))
+            { _value.Text = value; return; }
+            decimal.TryParse(mOld.Success ? mOld.Value.Replace(",", "") : "0", NumberStyles.Number, CultureInfo.InvariantCulture, out var from);
+            int decimals = mNew.Groups[1].Success ? mNew.Groups[1].Value.Length - 1 : 0;
+            string fmt = "#,0" + (decimals > 0 ? "." + new string('0', decimals) : "");
+            Anim.Run(_value, from == to ? 0 : 700, p =>
+            {
+                if (_value.IsDisposed) return;
+                var v = from + (to - from) * (decimal)p;
+                _value.Text = p >= 1 ? _target : value.Substring(0, mNew.Index) + v.ToString(fmt, CultureInfo.InvariantCulture) + value[(mNew.Index + mNew.Length)..];
+            });
+        }
+    }
     public string Sub { get => _sub.Text; set => _sub.Text = value; }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var b = new SolidBrush(AccentColor);
-        e.Graphics.FillRectangle(b, 0, 18, 4, Height - 36);
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var b = Body;
+        // gradient strip along the top, clipped to the card's rounded corners
+        using var clip = Theme.Rounded(b, Radius);
+        g.SetClip(clip);
+        using (var br = Theme.Gradient(new RectangleF(b.X, b.Y, b.Width, 4), AccentColor, Theme.Mix(AccentColor, Theme.Accent2, 0.6f), angle: 0f))
+            g.FillRectangle(br, b.X, b.Y, b.Width, 4);
+        g.ResetClip();
+        // tinted dot by the caption
+        using (var dot = new SolidBrush(AccentColor)) g.FillEllipse(dot, b.Right - 30, b.Y + 18, 10, 10);
+        using (var halo = new SolidBrush(Color.FromArgb(40, AccentColor))) g.FillEllipse(halo, b.Right - 35, b.Y + 13, 20, 20);
+    }
+}
+
+/// <summary>A rounded input frame for a borderless TextBox / NumericUpDown / ComboBox, glowing indigo while focused.</summary>
+public class InputBox : Panel
+{
+    readonly Control _input;
+    float _focus;
+    public InputBox(Control input, int width)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        _input = input;
+        if (input is TextBox tb) tb.BorderStyle = BorderStyle.None;
+        if (input is NumericUpDown nu) nu.BorderStyle = BorderStyle.None;
+        if (input is ComboBox cb) cb.FlatStyle = FlatStyle.Flat;
+        input.BackColor = Color.White;
+        Width = width;
+        bool tall = input is TextBox { Multiline: true };
+        Height = tall ? Math.Max(54, input.Height + 14) : 36;
+        Padding = new Padding(10, 0, 8, 0);
+        input.Width = width - 20;
+        if (tall) { input.Location = new Point(10, 7); input.Height = Height - 14; }
+        else input.Location = new Point(10, (Height - input.PreferredSize.Height) / 2 + (input is TextBox ? 1 : 0));
+        if (input is DateTimePicker dtp)
+        {
+            // hide the picker's own 3D border so only our rounded box shows
+            dtp.Location = new Point(6, (Height - dtp.Height) / 2);
+            dtp.Width = width - 12;
+            dtp.Region = new Region(new Rectangle(2, 2, dtp.Width - 4, dtp.Height - 4));
+            dtp.SizeChanged += (s, e) => dtp.Region = new Region(new Rectangle(2, 2, dtp.Width - 4, dtp.Height - 4));
+        }
+        input.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
+        Controls.Add(input);
+        Margin = input.Margin;
+        input.Enter += (s, e) => Glow(true);
+        input.Leave += (s, e) => Glow(false);
+    }
+    public Control Input => _input;
+    void Glow(bool on) { float from = _focus; Anim.Run(this, 140, p => { _focus = from + ((on ? 1 : 0) - from) * p; if (!IsDisposed) Invalidate(); }); }
+    protected override void OnClick(EventArgs e) { _input.Focus(); base.OnClick(e); }
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Parent?.BackColor ?? Theme.Bg);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var r = new RectangleF(1.5f, 1.5f, Width - 3.5f, Height - 3.5f);
+        if (_focus > 0)
+            using (var ring = Theme.Rounded(RectangleF.Inflate(r, 1.2f, 1.2f), 10))
+            using (var p = new Pen(Color.FromArgb((int)(80 * _focus), Theme.AccentBright), 3f)) g.DrawPath(p, ring);
+        using var path = Theme.Rounded(r, 9);
+        using (var b = new SolidBrush(Color.White)) g.FillPath(b, path);
+        using (var p = new Pen(Theme.Mix(Theme.Border, Theme.Accent, _focus), 1f)) g.DrawPath(p, path);
     }
 }
 
@@ -219,6 +451,7 @@ public class StatTile : CardPanel
 public class Page : UserControl
 {
     public virtual string Title => "";
+    public virtual string Subtitle => "";
     public virtual void OnShown() { }
     public Page()
     {
