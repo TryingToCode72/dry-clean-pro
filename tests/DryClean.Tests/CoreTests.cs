@@ -1,0 +1,224 @@
+using DryClean.Core;
+using Xunit;
+
+namespace DryClean.Tests;
+
+public class CoreTests : IDisposable
+{
+    readonly string _dir = Path.Combine(Path.GetTempPath(), "dc-tests-" + Guid.NewGuid().ToString("N"));
+    readonly Db _db;
+    readonly List<Garment> _g;
+
+    public CoreTests()
+    {
+        Directory.CreateDirectory(_dir);
+        _db = new Db(Path.Combine(_dir, "t.db"));
+        _g = _db.Garments();
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, true); } catch { }
+    }
+
+    long G(string name) => _g.First(x => x.Name == name).Id;
+
+    static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures", name);
+
+    [Fact]
+    public void DefaultPricesMatchTheSheet()
+    {
+        Assert.Equal(new[] { "Suits", "Jackets", "Shirts", "Pants", "Ties" }, _g.Where(x => x.IsMain).Select(x => x.Name));
+        Assert.Equal(new decimal[] { 70, 45, 18, 32, 23 }, _g.Where(x => x.IsMain).Select(x => x.PriceCredit));
+        Assert.Equal(new decimal[] { 70, 45, 18, 32, 23 }, _g.Where(x => x.IsMain).Select(x => x.PriceCash));
+    }
+
+    [Fact]
+    public void WeekCsvImportsAndTotalsMatchTheSheet()
+    {
+        // Same numbers as the shop's week CSV, names replaced.
+        var res = SheetImport.Read(Fixture("week.csv"), _g, 22);
+        var w = Assert.Single(res.Weeks);
+        Assert.Equal(new DateTime(2026, 11, 29), w.Date);
+        Assert.Equal(9, w.Rows.Count(r => r.Section == Section.Credit));
+        Assert.Equal(4, w.Rows.Count(r => r.Section == Section.Cash));
+        var resp = Assert.Single(w.Rows, r => r.Section == Section.Responsible);
+        Assert.Equal(1, resp.Count(G("Suits")));
+        Assert.Contains("owe 10", resp.Notes);
+
+        var s = Calc.Summarize(w, _g, includeResponsible: false);
+        Assert.Equal(518m, s.Credit.Price);
+        Assert.Equal(166m, s.Cash.Price);
+        Assert.Equal(684m, s.Total);
+        Assert.Equal(6, s.All.Count(G("Suits")));
+        Assert.Equal(2, s.All.Count(G("Jackets")));
+        Assert.Equal(0, s.All.Count(G("Shirts")));
+        Assert.Equal(4, s.All.Count(G("Pants")));
+        Assert.Equal(2, s.All.Count(G("Ties")));
+        Assert.Equal(420m, s.All.MultiplierFor(G("Suits")));
+        Assert.Equal(128m, s.All.MultiplierFor(G("Pants")));
+        Assert.Equal(684m, s.All.MultiplierSum);
+        Assert.Equal(0m, s.Discrepancy);
+        Assert.Equal(150.48m, s.OurCut);
+        Assert.All(w.Rows, r => Assert.Null(r.PriceOverride)); // every typed price equals the calculated one
+    }
+
+    [Fact]
+    public void ResponsibleLineIsLeftOutOfTotalsUnlessTurnedOn()
+    {
+        var w = SheetImport.Read(Fixture("week.csv"), _g, 22).Weeks[0];
+        Assert.Equal(684m, Calc.Summarize(w, _g, false).Total);
+        Assert.Equal(754m, Calc.Summarize(w, _g, true).Total);
+    }
+
+    [Fact]
+    public void HandTypedPriceShowsAsDiscrepancy()
+    {
+        var w = new Week { CutPercent = 22 };
+        var r = new OrderRow { Section = Section.Credit, Name = "a", IdPhone = "5" };
+        r.Counts[G("Suits")] = 1;
+        r.PriceOverride = 125; // suit + tallit typed into the price, like the real sheets
+        w.Rows.Add(r);
+        w.JustifiedDiscrepancy = 55;
+        var s = Calc.Summarize(w, _g, false);
+        Assert.Equal(125m, s.Total);
+        Assert.Equal(70m, s.All.MultiplierSum);
+        Assert.Equal(55m, s.Discrepancy);
+        Assert.Equal(0m, s.Unexplained);
+        Assert.True(Calc.HasManualPrice(r, _g));
+    }
+
+    [Fact]
+    public void ExtraGarmentColumnsArePricedAndCountedAsOtherServices()
+    {
+        var w = new Week { CutPercent = 22 };
+        var r = new OrderRow { Section = Section.Cash, Name = "b" };
+        r.Counts[G("Suits")] = 1;
+        r.Counts[G("Tallit")] = 1;
+        w.Rows.Add(r);
+        var s = Calc.Summarize(w, _g, false);
+        Assert.Equal(125m, s.Total);
+        Assert.Equal(55m, s.All.OtherServices);
+        Assert.Equal(0m, s.Discrepancy);
+    }
+
+    [Fact]
+    public void TagsMatchV3Format()
+    {
+        _db.SaveCustomer(new Customer { Id = 19, NameEn = "Test One", NameHe = "טסט אחד", Phone = "0501234567", Pay1 = "1111", Pay2 = "12/30", Pay3 = "999" });
+        _db.SaveCustomer(new Customer { Id = 20, NameEn = "Short Phone", NameHe = "טלפון קצר", Phone = "123" });
+        var w = new Week();
+        var a = new OrderRow { Section = Section.Credit, Position = 0, Name = "test one", IdPhone = "19" };
+        a.Counts[G("Suits")] = 1; a.Counts[G("Shirts")] = 3; a.Counts[G("Ties")] = 2;
+        var b = new OrderRow { Section = Section.Credit, Position = 1, Name = "short", IdPhone = "20" };
+        b.Counts[G("Jackets")] = 1;
+        var c = new OrderRow { Section = Section.Cash, Position = 0, Name = "מזומן אחד", IdPhone = "0529999999" };
+        c.Counts[G("Pants")] = 2;
+        var empty = new OrderRow { Section = Section.Cash, Position = 1 };
+        w.Rows.AddRange(new[] { c, b, a, empty });
+
+        var text = TagBuilder.ToText(TagBuilder.Build(w, _g, _db.Customers()));
+        var expected =
+            "טסט אחד\n0501234567\n\nחליפה 1\nחולצות 3\nעניבות 2\nסה״כ: ₪170\n1111\n12/30       999\n\n\n" +
+            "טלפון קצר\n\nג׳קט 1\nסה״כ: ₪45\n\n       \n\n\n" +
+            "מזומן אחד\n0529999999\n\nמכנסיים 2\nסה״כ: ₪64\nמזומן\n\n\n" +
+            "\nאחראי\n\n";
+        Assert.Equal(expected, text);
+    }
+
+    [Fact]
+    public void ChecksFlagWrongIdAndMissingCustomer()
+    {
+        _db.SaveCustomer(new Customer { Id = 19, NameEn = "chaim cornel", NameHe = "חיים" });
+        var w = new Week();
+        var ok = new OrderRow { Section = Section.Credit, Position = 0, Name = "Chaim Cornell", IdPhone = "19" };
+        ok.Counts[G("Suits")] = 1;
+        var wrong = new OrderRow { Section = Section.Credit, Position = 1, Name = "moshe other", IdPhone = "19" };
+        wrong.Counts[G("Suits")] = 1;
+        var missing = new OrderRow { Section = Section.Credit, Position = 2, Name = "nobody", IdPhone = "77" };
+        missing.Counts[G("Suits")] = 1;
+        var noId = new OrderRow { Section = Section.Credit, Position = 3, Name = "no id" };
+        noId.Counts[G("Suits")] = 1;
+        w.Rows.AddRange(new[] { ok, wrong, missing, noId });
+        var p = TagBuilder.Check(w, _g, _db.Customers());
+        Assert.Equal(3, p.Count);
+        Assert.Contains(p, x => x.Contains("line 2") && x.Contains("belongs to"));
+        Assert.Contains(p, x => x.Contains("line 3") && x.Contains("not in the customer list"));
+        Assert.Contains(p, x => x.Contains("line 4") && x.Contains("no customer ID"));
+    }
+
+    [Fact]
+    public void WeeksRowsAndCustomersRoundTripThroughTheDatabase()
+    {
+        var w = _db.CreateWeek(new DateTime(2026, 12, 13));
+        Assert.Equal(1, w.Number);
+        var resp = Assert.Single(w.Rows);
+        Assert.Equal(Section.Responsible, resp.Section);
+
+        var r = new OrderRow { WeekId = w.Id, Section = Section.Credit, Position = 0, Name = "x", IdPhone = "19", PriceOverride = 99.5m, Notes = "n" };
+        r.Counts[G("Pants")] = 2;
+        _db.SaveRow(r);
+        var back = _db.GetWeek(w.Id);
+        var rb = Assert.Single(back.Rows, x => x.Section == Section.Credit);
+        Assert.Equal(2, rb.Count(G("Pants")));
+        Assert.Equal(99.5m, rb.PriceOverride);
+        Assert.Equal(2, _db.NextWeekNumber());
+
+        _db.SaveCustomer(new Customer { Id = 5, NameEn = "e", Pay1 = "secret" });
+        _db.SaveCustomer(new Customer { Id = 6, NameEn = "e2", Pay1 = "secret" }, oldId: 5);
+        var cs = _db.Customers();
+        Assert.False(cs.ContainsKey(5));
+        Assert.Equal("secret", cs[6].Pay1);
+    }
+
+    [Fact]
+    public void ExportedWorkbookReimportsWithSameTotals()
+    {
+        var w = SheetImport.Read(Fixture("week.csv"), _g, 22).Weeks[0];
+        w.Number = 15;
+        _db.SaveWholeWeek(w);
+        _db.SavePeriod(new Period { Name = "Totals 15-16", FromWeek = 15, ToWeek = 16, Received = 150 });
+        var path = Path.Combine(_dir, "out.xlsx");
+        SheetExport.ExportWorkbook(_db, path);
+
+        var db2 = new Db(Path.Combine(_dir, "t2.db"));
+        var res = SheetImport.Read(path, db2.Garments(), 22);
+        var w2 = Assert.Single(res.Weeks);
+        Assert.Equal(15, w2.Number);
+        var s = Calc.Summarize(w2, db2.Garments(), false);
+        Assert.Equal(684m, s.Total);
+        var p = Assert.Single(res.Periods);
+        Assert.Equal(150m, p.Received);
+    }
+
+    [Fact]
+    public void WeekCsvExportReimports()
+    {
+        var w = SheetImport.Read(Fixture("week.csv"), _g, 22).Weeks[0];
+        var csv = SheetExport.WeekCsv(w, _g, false);
+        var path = Path.Combine(_dir, "again.csv");
+        File.WriteAllText(path, csv);
+        var w2 = SheetImport.Read(path, _g, 22).Weeks[0];
+        Assert.Equal(Calc.Summarize(w, _g, false).Total, Calc.Summarize(w2, _g, false).Total);
+        Assert.Equal(w.Rows.Count, w2.Rows.Count);
+        Assert.Contains("Our cut", csv);
+        Assert.Contains("‎₪ 150.48", csv);
+    }
+
+    [Fact]
+    public void ParsesMoneyCells()
+    {
+        Assert.Equal(70m, Parse.Money("‎₪ 70.00"));
+        Assert.Equal(1234.5m, Parse.Money("₪ 1,234.50"));
+        Assert.Null(Parse.Money(""));
+        Assert.Equal(-5m, Parse.Money("-5"));
+    }
+
+    [Fact]
+    public void HebrewDateIsHebrewCalendar()
+    {
+        var s = HebrewDates.Format(new DateTime(2026, 11, 29));
+        Assert.StartsWith("יום ראשון", s);
+        Assert.Contains("כסלו", s);
+    }
+}

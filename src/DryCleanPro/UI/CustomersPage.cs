@@ -1,0 +1,244 @@
+using System.Text;
+using DryClean.Core;
+
+namespace DryCleanPro.UI;
+
+/// <summary>The personal-info list (credit customers by ID), edited like a spreadsheet.</summary>
+public class CustomersPage : Page
+{
+    readonly SheetGrid _grid;
+    readonly TextBox _search;
+    readonly CheckBox _showInfo;
+    readonly Label _count;
+    List<Customer> _rows = new();
+    public override string Title => "Customers";
+
+    enum C { Id, En, He, Phone, P1, P2, P3, Notes }
+
+    public CustomersPage()
+    {
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 52, WrapContents = false, BackColor = Theme.Bg };
+        _search = Theme.TextBox("Search ID, name or phone"); _search.Width = 280; _search.Margin = new Padding(0, 6, 12, 0);
+        _showInfo = new CheckBox { Text = "Show / edit info fields", AutoSize = true, Margin = new Padding(0, 10, 18, 0), Font = Theme.Body };
+        var add = Theme.Primary("+  New customer", (s, e) => AddCustomer()); add.Height = 36;
+        var imp = Theme.Secondary("Import Personal Info CSV…", (s, e) => ImportCsv()); imp.Height = 36;
+        var exp = Theme.Secondary("Export CSV…", (s, e) => ExportCsv()); exp.Height = 36;
+        bar.Controls.AddRange(new Control[] { _search, _showInfo, add, imp, exp });
+
+        var card = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(1) };
+        _grid = new SheetGrid { Dock = DockStyle.Fill, ScrollBars = ScrollBars.Both, FooterRows = 0 };
+        void Col(string h, int w, bool fill = false)
+        {
+            var c = new DataGridViewTextBoxColumn { HeaderText = h, Width = w, SortMode = DataGridViewColumnSortMode.NotSortable };
+            if (fill) c.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+            _grid.Columns.Add(c);
+        }
+        Col("ID", 70); Col("Name (English)", 200); Col("Hebrew name (on tag)", 200); Col("Phone", 130);
+        Col("Info 1", 170); Col("Info 2", 110); Col("Info 3", 90); Col("Notes", 200, fill: true);
+        _grid.Columns[(int)C.Id].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+        _grid.Columns[(int)C.He].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+        card.Controls.Add(_grid);
+
+        _count = Theme.Label("", Theme.Small, Theme.Muted);
+        _count.Dock = DockStyle.Bottom; _count.AutoSize = false; _count.Height = 26;
+        Controls.Add(card);
+        Controls.Add(_count);
+        Controls.Add(bar);
+
+        _search.TextChanged += (s, e) => Fill();
+        _showInfo.CheckedChanged += (s, e) => { ApplyInfoVisibility(); Fill(); };
+        _grid.SetCellText = SetCell;
+        _grid.CellsChanged = rows => { foreach (var r in rows) Save(r); };
+        _grid.CellBeginEdit += (s, e) => { if (IsInfo(e.ColumnIndex) && !_showInfo.Checked) e.Cancel = true; };
+        _grid.CellEndEdit += (s, e) =>
+        {
+            int row = e.RowIndex;
+            var text = Convert.ToString(_grid.Rows[row].Cells[e.ColumnIndex].Value) ?? "";
+            if (SetCell(row, e.ColumnIndex, text)) BeginInvoke(() => Save(row)); else BeginInvoke(() => Render(row));
+        };
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Delete customer", null, (s, e) => DeleteSelected());
+        _grid.ContextMenuStrip = menu;
+        _grid.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete && e.Control) { DeleteSelected(); e.Handled = true; } };
+        ApplyInfoVisibility();
+    }
+
+    static bool IsInfo(int col) => col is (int)C.P1 or (int)C.P2 or (int)C.P3;
+
+    void ApplyInfoVisibility()
+    {
+        foreach (var c in new[] { C.P1, C.P2, C.P3 })
+            _grid.Columns[(int)c].DefaultCellStyle.ForeColor = _showInfo.Checked ? Theme.Text : Theme.Muted;
+    }
+
+    public override void OnShown() => Fill();
+
+    void Fill()
+    {
+        var q = _search.Text.Trim().ToLowerInvariant();
+        _rows = App.Customers.Values.OrderBy(c => c.Id)
+            .Where(c => q.Length == 0 || c.Id.ToString() == q || (c.NameEn ?? "").ToLowerInvariant().Contains(q) || (c.NameHe ?? "").Contains(q) || (c.Phone ?? "").Contains(q))
+            .Select(Clone).ToList();
+        _grid.Rows.Clear();
+        if (_rows.Count > 0) _grid.Rows.Add(_rows.Count);
+        for (int i = 0; i < _rows.Count; i++) Render(i);
+        _count.Text = $"{App.Customers.Count} customers  ·  the ID is the number you type in the ID/Phone column of a Credit row  ·  Ctrl+Del deletes a customer";
+    }
+
+    static Customer Clone(Customer c) => new()
+    {
+        Id = c.Id, NameEn = c.NameEn, NameHe = c.NameHe, Phone = c.Phone, Pay1 = c.Pay1, Pay2 = c.Pay2, Pay3 = c.Pay3, Notes = c.Notes,
+    };
+
+    static string Mask(string s) => string.IsNullOrEmpty(s) ? "" : s.Length <= 4 ? "••••" : "••••" + s[^4..];
+
+    void Render(int i)
+    {
+        if (i < 0 || i >= _rows.Count) return;
+        var c = _rows[i];
+        var cells = _grid.Rows[i].Cells;
+        bool show = _showInfo.Checked;
+        cells[(int)C.Id].Value = c.Id.ToString();
+        cells[(int)C.En].Value = c.NameEn;
+        cells[(int)C.He].Value = c.NameHe;
+        cells[(int)C.Phone].Value = c.Phone;
+        cells[(int)C.P1].Value = show ? c.Pay1 : Mask(c.Pay1);
+        cells[(int)C.P2].Value = show ? c.Pay2 : Mask(c.Pay2);
+        cells[(int)C.P3].Value = show ? c.Pay3 : Mask(c.Pay3);
+        cells[(int)C.Notes].Value = c.Notes;
+    }
+
+    readonly Dictionary<int, long> _pendingOldId = new();
+
+    bool SetCell(int row, int col, string text)
+    {
+        if (row < 0 || row >= _rows.Count) return false;
+        if (IsInfo(col) && !_showInfo.Checked) return false;
+        var c = _rows[row];
+        text = (text ?? "").Trim();
+        switch ((C)col)
+        {
+            case C.Id:
+                if (!long.TryParse(text, out var id) || id <= 0)
+                {
+                    Toast.Show(FindForm(), "The ID must be a whole number", error: true);
+                    return false;
+                }
+                if (id == c.Id) return false;
+                if (App.Db.CustomerExists(id))
+                {
+                    Toast.Show(FindForm(), $"ID {id} is already used by {App.Customers.GetValueOrDefault(id)?.NameEn}", error: true);
+                    return false;
+                }
+                if (!_pendingOldId.ContainsKey(row)) _pendingOldId[row] = c.Id;
+                c.Id = id;
+                return true;
+            case C.En: if (c.NameEn == text) return false; c.NameEn = text; return true;
+            case C.He: if (c.NameHe == text) return false; c.NameHe = text; return true;
+            case C.Phone: if (c.Phone == text) return false; c.Phone = text; return true;
+            case C.P1: if (c.Pay1 == text) return false; c.Pay1 = text; return true;
+            case C.P2: if (c.Pay2 == text) return false; c.Pay2 = text; return true;
+            case C.P3: if (c.Pay3 == text) return false; c.Pay3 = text; return true;
+            case C.Notes: if (c.Notes == text) return false; c.Notes = text; return true;
+        }
+        return false;
+    }
+
+    void Save(int row)
+    {
+        if (row < 0 || row >= _rows.Count) return;
+        var c = _rows[row];
+        long? old = _pendingOldId.TryGetValue(row, out var o) ? o : null;
+        _pendingOldId.Remove(row);
+        App.Db.SaveCustomer(c, old);
+        Render(row);
+        App.Reload();
+    }
+
+    void AddCustomer()
+    {
+        var c = new Customer { Id = App.Db.NextCustomerId() };
+        App.Db.SaveCustomer(c);
+        App.Reload();
+        _search.Text = "";
+        Fill();
+        int i = _rows.FindIndex(x => x.Id == c.Id);
+        if (i >= 0) { _grid.Focus(); _grid.CurrentCell = _grid.Rows[i].Cells[(int)C.En]; _grid.BeginEdit(true); }
+    }
+
+    void DeleteSelected()
+    {
+        if (_grid.CurrentCell == null || _grid.CurrentCell.RowIndex >= _rows.Count) return;
+        var c = _rows[_grid.CurrentCell.RowIndex];
+        if (MessageBox.Show(FindForm(), $"Delete customer {c.Id} ({c.NameEn})?\n\nPast weeks keep the ID, but their tags would no longer find this customer.",
+                "Delete customer", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        App.Db.DeleteCustomer(c.Id);
+        App.Reload();
+        Fill();
+    }
+
+    /// <summary>Personal Info Main.csv: line N is customer ID N; columns English name, info 1-3, phone, Hebrew name (as v3.py reads it).</summary>
+    void ImportCsv()
+    {
+        using var dlg = new OpenFileDialog { Filter = "CSV file|*.csv|All files|*.*", Title = "Choose Personal Info Main.csv" };
+        if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
+        var lines = File.ReadAllLines(dlg.FileName, Encoding.UTF8);
+        var incoming = new List<Customer>();
+        for (int i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i].TrimStart('﻿');
+            if (string.IsNullOrWhiteSpace(line.Replace(",", ""))) continue;
+            var p = Parse.CsvLine(line);
+            string Get(int k) => k < p.Count ? p[k].Trim() : "";
+            incoming.Add(new Customer
+            {
+                Id = i + 1, NameEn = Get(0), Pay1 = Get(1), Pay2 = Get(2), Pay3 = Get(3), Phone = Get(4), NameHe = Get(5),
+                Notes = string.Join(", ", p.Skip(6).Select(x => x.Trim()).Where(x => x.Length > 0)),
+            });
+        }
+        if (incoming.Count == 0) { MessageBox.Show(FindForm(), "No rows found in that file.", "Import", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+        int clash = incoming.Count(c => App.Customers.ContainsKey(c.Id));
+        var msg = $"Found {incoming.Count} customers (line number = ID).\n\nColumns read as: English name, Info 1, Info 2, Info 3, Phone, Hebrew name.\n" +
+                  $"First line: ID {incoming[0].Id}, {incoming[0].NameEn} / {incoming[0].NameHe}, phone {incoming[0].Phone}.";
+        bool overwrite = true;
+        if (clash > 0)
+        {
+            var r = MessageBox.Show(FindForm(), msg + $"\n\n{clash} of these IDs are already in the app.\n\nYes = replace them with the file\nNo = keep the ones in the app, add only new IDs",
+                "Import customers", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+            if (r == DialogResult.Cancel) return;
+            overwrite = r == DialogResult.Yes;
+        }
+        else if (MessageBox.Show(FindForm(), msg + "\n\nImport them?", "Import customers", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+        int n = 0;
+        foreach (var c in incoming)
+        {
+            if (!overwrite && App.Customers.ContainsKey(c.Id)) continue;
+            App.Db.SaveCustomer(c);
+            n++;
+        }
+        App.Reload();
+        Fill();
+        Toast.Show(FindForm(), $"Imported {n} customers");
+    }
+
+    void ExportCsv()
+    {
+        if (MessageBox.Show(FindForm(), "The exported file contains the Info 1-3 fields as plain text. Keep it somewhere safe.\n\nContinue?",
+                "Export customers", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
+        using var dlg = new SaveFileDialog { Filter = "CSV file|*.csv", FileName = "Personal Info Main.csv" };
+        if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
+        // same layout as the original file: line number = ID, so gaps in IDs become blank lines
+        var all = App.Customers;
+        long max = all.Count == 0 ? 0 : all.Keys.Max();
+        var sb = new StringBuilder();
+        for (long id = 1; id <= max; id++)
+        {
+            if (all.TryGetValue(id, out var c))
+                sb.Append(string.Join(",", new[] { c.NameEn, c.Pay1, c.Pay2, c.Pay3, c.Phone, c.NameHe, c.Notes }.Select(Parse.CsvCell)));
+            else sb.Append(",,,,,,");
+            sb.Append('\n');
+        }
+        File.WriteAllText(dlg.FileName, sb.ToString(), new UTF8Encoding(false));
+        Toast.Show(FindForm(), "Customers exported");
+    }
+}
