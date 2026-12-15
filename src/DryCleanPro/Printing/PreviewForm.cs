@@ -38,7 +38,7 @@ public sealed class PreviewForm : Form
         ShowInTaskbar = false;
         KeyPreview = true;
         DoubleBuffered = true;
-        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+        if (UI.Brand.AppIcon != null) Icon = UI.Brand.AppIcon;
 
         _pages = RenderPages(doc, 110f);
 

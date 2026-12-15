@@ -25,6 +25,10 @@ Polish pass (Raf asked 2026-12-15, "polish them and everything again"), done in 
 - [x] Print screen top bar (pager, zoom group, copies stepper), Settings rebuilt as sections with a saved/unsaved status,
   clearer disabled buttons (undo/redo), icons on every main button, laptop size (1366 px) checked on every page.
 
+Logo and icons (Raf asked 2026-12-15, "make sure all the logos are top tier and all the icons as well"), done in the "Logo and icons" commit:
+- [x] New mark (teal tile, white hanger, sparkle) for the exe icon, window icon and sidebar logo; .ico has 10 sizes, 16-24 px hand-tuned.
+- [x] UI icons: new undo/redo, person and restore icons; line weight scales with icon size. Check with `--render-icons <dir>`.
+
 Next batch: (empty, add Raf's requests here)
 
 ## Decisions and gotchas
@@ -39,7 +43,10 @@ Next batch: (empty, add Raf's requests here)
   Theme.PaintChecks (teal grid checkboxes), ColumnFitter (grid columns never cut off; drops low-priority columns on narrow screens),
   StatTile.SameSize (tiles in a row share figure size and short captions). Ask.Fields = themed dialog with inputs; use it, not a plain Form.
 
+- Brand: `brand/` holds the mark's SVG sources and the scripts that make app.ico (see brand/README.md). UI/Brand.cs draws the
+  same mark in GDI+ (same 256-unit coordinates); change both together. Windows get the icon from the embedded app.ico (all sizes).
+
 ## Build and test
 - Build: `dotnet build`, tests: `dotnet test` (DryClean.Core logic + xunit).
-- `DryCleanPro.exe --render-sample <dir>` renders sample printouts to PNG. Env `BESTCLEAN_DATA_DIR` picks the data folder,
+- `DryCleanPro.exe --render-sample <dir>` renders sample printouts to PNG; `--render-icons <dir>` draws every icon and the logo at real sizes to icons.png. Env `BESTCLEAN_DATA_DIR` picks the data folder,
   `BESTCLEAN_RENDER_DIR` renders print jobs to PNG instead of a printer.

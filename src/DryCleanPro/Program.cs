@@ -9,6 +9,7 @@ static class Program
     {
         ApplicationConfiguration.Initialize();
         if (args.Length == 2 && args[0] == "--render-sample") { SampleRender.Run(args[1]); return; }
+        if (args.Length == 2 && args[0] == "--render-icons") { SampleRender.Icons(args[1]); return; }
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (s, e) => ShowError(e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (s, e) => ShowError(e.ExceptionObject as Exception);

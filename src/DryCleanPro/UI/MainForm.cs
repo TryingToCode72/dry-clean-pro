@@ -22,7 +22,7 @@ public class MainForm : Form
         WindowState = FormWindowState.Maximized;
         KeyPreview = true;
         DoubleBuffered = true;
-        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+        if (Brand.AppIcon != null) Icon = Brand.AppIcon;
 
         _sidebar = new Sidebar { Location = new Point(0, 0) };
         _sidebar.Navigate += ShowPage;
@@ -361,14 +361,7 @@ public class Sidebar : Control
         // logo
         var logo = new RectangleF(12, 22, 44, 44);
         Theme.Shadow(g, logo, 12, 30, Theme.AccentBright);
-        using (var lp = Theme.Rounded(logo, 12))
-        using (var lb = Theme.Gradient(logo, Theme.AccentBright, Theme.Accent, Theme.Accent3, 45f))
-        {
-            g.FillPath(lb, lp);
-            using var hl = new LinearGradientBrush(logo, Color.FromArgb(60, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f);
-            g.FillPath(hl, lp);
-        }
-        TextRenderer.DrawText(g, Initials(_shop), LogoFont, Rectangle.Round(logo), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        Brand.DrawMark(g, RectangleF.Inflate(logo, 2, 2));   // the tile has a small inset of its own
         if (t > 0.05f)
         {
             TextRenderer.DrawText(g, _shop, LogoFont, new Rectangle(66, 22, Width - 72, 24), Fade(Color.White, t), TextFormatFlags.EndEllipsis);
@@ -447,11 +440,5 @@ public class Sidebar : Control
         TextRenderer.DrawText(g, "Keep menu open", Theme.Small, new Rectangle(pr.X + 32, pr.Y, pr.Width - 80, pr.Height), Fade(Theme.SidebarText, ca), TextFormatFlags.VerticalCenter);
         TextRenderer.DrawText(g, "v" + Application.ProductVersion.Split('+')[0], Theme.Small, new Rectangle(pr.Right - 50, pr.Y, 44, pr.Height), Fade(Color.FromArgb(100, 136, 148), ca),
             TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
-    }
-
-    static string Initials(string s)
-    {
-        var parts = s.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length == 0 ? "BC" : string.Concat(parts.Take(2).Select(p => char.ToUpperInvariant(p[0])));
     }
 }

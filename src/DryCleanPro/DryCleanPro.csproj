@@ -21,6 +21,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\DryClean.Core\DryClean.Core.csproj" />
+    <!-- the same icon inside the exe, so windows get every size (sharp 16 px title bar icon) -->
+    <EmbeddedResource Include="app.ico" LogicalName="DryCleanPro.app.ico" />
   </ItemGroup>
   <!--
     Size: the Windows Desktop runtime pack ships WPF too (about 48 MB of DLLs) even though this app only uses

@@ -8,6 +8,14 @@ namespace DryCleanPro.UI;
 /// </summary>
 public static class Icons
 {
+    /// <summary>Every icon this class can draw (used by --render-icons to check them all at real sizes).</summary>
+    public static readonly string[] Names =
+    {
+        "sheet", "customers", "books", "prices", "settings", "undo", "redo", "print", "export", "import", "panel", "history",
+        "plus", "minus", "close", "check", "chevron", "left", "right", "up", "down", "search", "zoomin", "zoomout", "trash",
+        "text", "file", "table", "menu", "folder", "database", "save", "restore", "alert", "info", "keyboard",
+    };
+
     public static void Draw(Graphics g, string name, RectangleF box, Color color, float stroke = 1.8f)
     {
         var state = g.Save();
@@ -15,7 +23,9 @@ public static class Icons
         float s = Math.Min(box.Width, box.Height) / 24f;
         g.TranslateTransform(box.X + (box.Width - 24 * s) / 2, box.Y + (box.Height - 24 * s) / 2);
         g.ScaleTransform(s, s);
-        using var pen = new Pen(color, stroke / s) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        // the line weight follows the size a little (thinner at 16 px, bolder at 48 px) so every size looks like the same family
+        float px = stroke * Math.Clamp(24 * s / 20f, 0.82f, 1.25f);
+        using var pen = new Pen(color, px / s) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
         using var fill = new SolidBrush(color);
         switch (name)
         {
@@ -25,9 +35,13 @@ public static class Icons
                 g.DrawLine(pen, 3.5f, 14.75f, 20.5f, 14.75f);
                 g.DrawLine(pen, 9.5f, 9.5f, 9.5f, 20);
                 break;
-            case "customers":
-                g.DrawEllipse(pen, 8.5f, 3.5f, 7, 7);
-                g.DrawArc(pen, 4.5f, 13, 15, 14, 200, 140);
+            case "customers":   // person: round head, shoulders sitting on a baseline
+                g.DrawEllipse(pen, 8, 3.5f, 8, 8);
+                using (var p = new GraphicsPath())
+                {
+                    p.AddArc(4.5f, 14, 15, 12, 180, 180);
+                    g.DrawPath(pen, p);
+                }
                 break;
             case "books":
                 g.DrawLine(pen, 4, 20, 20, 20);
@@ -49,13 +63,18 @@ public static class Icons
                 g.DrawLine(pen, 4, 7, 20, 7); g.DrawLine(pen, 4, 12, 20, 12); g.DrawLine(pen, 4, 17, 20, 17);
                 DrawKnob(g, pen, 9, 7); DrawKnob(g, pen, 15.5f, 12); DrawKnob(g, pen, 8, 17);
                 break;
-            case "undo":
-                g.DrawArc(pen, 5, 7, 14, 12, 180, 200);
-                g.DrawLines(pen, new[] { new PointF(5, 7.5f), new PointF(5, 13), new PointF(10.5f, 13) });
-                break;
+            case "undo":        // arrow back, then a U-turn
             case "redo":
-                g.DrawArc(pen, 5, 7, 14, 12, 0, -200);
-                g.DrawLines(pen, new[] { new PointF(19, 7.5f), new PointF(19, 13), new PointF(13.5f, 13) });
+                using (var p = new GraphicsPath())
+                {
+                    p.AddLine(4.5f, 9.5f, 14.5f, 9.5f);
+                    p.AddArc(9, 9.5f, 11, 10, 270, 180);
+                    p.AddLine(14.5f, 19.5f, 10.5f, 19.5f);
+                    if (name == "redo") using (var m = new Matrix(-1, 0, 0, 1, 24, 0)) p.Transform(m);
+                    g.DrawPath(pen, p);
+                }
+                if (name == "undo") g.DrawLines(pen, new[] { new PointF(9, 5), new PointF(4.5f, 9.5f), new PointF(9, 14) });
+                else g.DrawLines(pen, new[] { new PointF(15, 5), new PointF(19.5f, 9.5f), new PointF(15, 14) });
                 break;
             case "print":
                 g.DrawRectangle(pen, 7, 3.5f, 10, 5);
@@ -153,9 +172,9 @@ public static class Icons
                 g.DrawLine(pen, 12, 4, 12, 14.5f);
                 g.DrawLines(pen, new[] { new PointF(8, 10.5f), new PointF(12, 14.5f), new PointF(16, 10.5f) });
                 break;
-            case "restore":  // circular arrow
-                g.DrawArc(pen, 4.5f, 4.5f, 15, 15, 200, 290);
-                g.DrawLines(pen, new[] { new PointF(4, 5.5f), new PointF(4.6f, 10.2f), new PointF(9.2f, 9.4f) });
+            case "restore":  // circular arrow turning back
+                g.DrawArc(pen, 3.5f, 3.5f, 17, 17, 190, 300);
+                g.DrawLines(pen, new[] { new PointF(3.5f, 4), new PointF(3.8f, 9.4f), new PointF(9, 9) });
                 break;
             case "file":
                 g.DrawLines(pen, new[] { new PointF(14, 3.5f), new PointF(6, 3.5f), new PointF(6, 20.5f), new PointF(18, 20.5f), new PointF(18, 7.5f), new PointF(14, 3.5f), new PointF(14, 7.5f), new PointF(18, 7.5f) });

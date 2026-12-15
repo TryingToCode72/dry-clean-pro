@@ -44,4 +44,39 @@ static class SampleRender
         Reports.WeekSummary(w, null);
         Reports.PeriodStatement(db.Periods().First(), db.AllWeeks(), null);
     }
+
+    /// <summary>"--render-icons <folder>": every UI icon at 16/18/20/24/48 px (light and dark) plus the logo at each size, as icons.png.</summary>
+    public static void Icons(string outDir)
+    {
+        outDir = Path.GetFullPath(outDir);
+        Directory.CreateDirectory(outDir);
+        var names = UI.Icons.Names;
+        int[] sizes = { 16, 18, 20, 24, 48 };
+        int cell = 64, rowH = 76, left = 90;
+        int w = left + sizes.Length * cell * 2 + 20, h = 60 + names.Length * rowH / 2 + 300;
+        using var bmp = new Bitmap(w, h);
+        using var g = Graphics.FromImage(bmp);
+        g.Clear(Color.White);
+        using var dark = new SolidBrush(UI.Theme.Sidebar);
+        g.FillRectangle(dark, left + sizes.Length * cell, 0, sizes.Length * cell + 20, h - 300);
+        var f = new Font("Segoe UI", 8f);
+        for (int i = 0; i < names.Length; i++)
+        {
+            int y = 40 + i * rowH / 2;
+            TextRenderer.DrawText(g, names[i], f, new Point(6, y + 10), UI.Theme.Muted);
+            for (int k = 0; k < sizes.Length; k++)
+            {
+                int s = sizes[k];
+                UI.Icons.Draw(g, names[i], new RectangleF(left + k * cell + (cell - s) / 2, y + (38 - Math.Min(s, 38)) / 2, Math.Min(s, 38), Math.Min(s, 38)), UI.Theme.Accent, 1.8f);
+                UI.Icons.Draw(g, names[i], new RectangleF(left + (sizes.Length + k) * cell + 10 + (cell - s) / 2, y + (38 - Math.Min(s, 38)) / 2, Math.Min(s, 38), Math.Min(s, 38)), UI.Theme.SidebarText, 1.8f);
+            }
+        }
+        int x = 10, ly = h - 280;
+        foreach (int s in new[] { 16, 20, 24, 32, 44, 64, 128, 256 })
+        {
+            UI.Brand.DrawMark(g, new RectangleF(x, ly + (256 - s) / 2f, s, s));
+            x += s + 14;
+        }
+        bmp.Save(Path.Combine(outDir, "icons.png"), System.Drawing.Imaging.ImageFormat.Png);
+    }
 }
