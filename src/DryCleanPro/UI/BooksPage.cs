@@ -29,10 +29,10 @@ public class BooksPage : Page
         var tiles = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, Margin = new Padding(0), BackColor = Theme.Bg };
         for (int i = 0; i < 4; i++) tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
         tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 440));
-        _tTaken = new StatTile("Taken in (all weeks)", Theme.Accent);
-        _tCut = new StatTile("Our cut (all weeks)", Theme.Success);
-        _tReceived = new StatTile("Received from Best Clean", Theme.Warning);
-        _tOwed = new StatTile("Cut not yet received", Theme.Danger);
+        _tTaken = new StatTile("Taken in (all weeks)", Theme.Accent) { IconName = "books" };
+        _tCut = new StatTile("Our cut (all weeks)", Theme.Success) { IconName = "prices" };
+        _tReceived = new StatTile("Received from Best Clean", Theme.Warning) { IconName = "import" };
+        _tOwed = new StatTile("Cut not yet received", Theme.Danger) { IconName = "history" };
         int k = 0;
         foreach (var t in new[] { _tTaken, _tCut, _tReceived, _tOwed }) { t.Dock = DockStyle.Fill; t.Margin = new Padding(0, 0, 12, 14); tiles.Controls.Add(t, k++, 0); }
 
@@ -85,8 +85,8 @@ public class BooksPage : Page
         _weeks.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) _main.OpenWeek(_allWeeks[e.RowIndex].Id); };
         lists.Controls.Add(Card("Weeks", "Double-click a week to open its sheet.", _weeks, new Padding(0),
             Theme.Secondary("Open week", (s, e) => { if (_weeks.CurrentRow != null) _main.OpenWeek(_allWeeks[_weeks.CurrentRow.Index].Id); }),
-            Theme.Secondary("Import from Excel / CSV…", (s, e) => Import()),
-            Theme.Primary("Export all to Excel…", (s, e) => ExportAll())), 1, 0);
+            Theme.Tool("import", "Import workbook…", (s, e) => Import()),
+            Theme.Tool("export", "Export everything…", (s, e) => ExportAll())), 1, 0);
     }
 
     static NumericUpDown Money() => new()
@@ -149,7 +149,7 @@ public class BooksPage : Page
             if (diff.HasValue) _periods.Rows[i].Cells["Diff"].Style.ForeColor = diff.Value < 0 ? Theme.Danger : Theme.Success;
         }
 
-        _tTaken.Value = App.Money(taken); _tTaken.Sub = $"{_allWeeks.Count} weeks";
+        _tTaken.Value = App.Money(taken); _tTaken.Sub = _allWeeks.Count == 1 ? "1 week" : $"{_allWeeks.Count} weeks";
         _tCut.Value = App.Money(cut); _tCut.Sub = $"{App.Db.GetDecimal("cut_percent"):0.##}% of what was taken in";
         _tReceived.Value = App.Money(received); _tReceived.Sub = $"{_allPeriods.Count(p => p.Received.HasValue)} of {_allPeriods.Count} periods paid";
         _tOwed.Value = App.Money(cut - received); _tOwed.Sub = "our cut minus what was received";
@@ -254,36 +254,8 @@ public class BooksPage : Page
 
     void Import()
     {
-        using var dlg = new OpenFileDialog { Filter = "Excel or CSV|*.xlsx;*.csv|All files|*.*", Title = "Choose your Best Clean workbook or a week CSV" };
-        if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
-        SheetImport.Result res;
-        try { res = SheetImport.Read(dlg.FileName, App.Garments, App.Db.GetDecimal("cut_percent")); }
-        catch (Exception ex)
-        {
-            Ask.Show(FindForm(), "Could not read that file. If it is open in Excel, close it and try again.\n\n" + ex.Message, "Import", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-        var summary = $"Found {res.Weeks.Count} weeks and {res.Periods.Count} Totals sheets.";
-        if (res.Weeks.Count > 0) summary += $"\nWeeks {res.Weeks.Min(w => w.Number)}–{res.Weeks.Max(w => w.Number)}, {res.Weeks.Min(w => w.Date):d MMM yyyy} to {res.Weeks.Max(w => w.Date):d MMM yyyy}.";
-        if (res.Messages.Count > 0) summary += "\n\nNotes:\n" + string.Join("\n", res.Messages.Take(10));
-        if (Ask.Show(FindForm(), summary + "\n\nImport them? Weeks already in the app (same date) are skipped.", "Import",
-                MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
-        var (weeks, periods, skipped) = SheetImport.SaveInto(App.Db, res);
-        App.Reload();
-        OnShown();
-        Ask.Show(FindForm(), $"Imported {weeks} weeks and {periods} periods." + (skipped.Count > 0 ? "\n\nSkipped:\n" + string.Join("\n", skipped.Take(15)) : ""),
-            "Import", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        if (WorkbookIO.Import(FindForm())) OnShown();
     }
 
-    void ExportAll()
-    {
-        using var dlg = new SaveFileDialog { Filter = "Excel workbook|*.xlsx", FileName = $"Best Clean Main {DateTime.Today:yyyy-MM-dd}.xlsx" };
-        if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
-        try
-        {
-            SheetExport.ExportWorkbook(App.Db, dlg.FileName);
-            Toast.Show(FindForm(), "Workbook exported");
-        }
-        catch (IOException ex) { Ask.Show(FindForm(), "Could not save. Is the file open in Excel?\n\n" + ex.Message, "Export", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
-    }
+    void ExportAll() => WorkbookIO.Export(FindForm());
 }

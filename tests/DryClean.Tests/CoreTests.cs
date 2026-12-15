@@ -192,6 +192,80 @@ public class CoreTests : IDisposable
     }
 
     [Fact]
+    public void WorkbookCarriesCustomersAndPricesAndNoWeeklyCut()
+    {
+        var w = SheetImport.Read(Fixture("week.csv"), _g, 22).Weeks[0];
+        var phoneRow = new OrderRow { Section = Section.Cash, Position = 50, Name = "zero phone", IdPhone = "0521112222" };
+        phoneRow.Counts[G("Shirts")] = 1;
+        w.Rows.Add(phoneRow);
+        _db.SaveWholeWeek(w);
+        _db.SaveCustomer(new Customer { Id = 2, NameEn = "dan", NameHe = "דן", Phone = "0501", Pay1 = "a", Pay2 = "b", Pay3 = "c" });
+        _db.SaveCustomer(new Customer { Id = 5, NameEn = "eli", Phone = "0505" });
+        var gs = _db.Garments(); gs.First(x => x.Name == "Ties").PriceCredit = 25; _db.SaveGarments(gs);
+        var path = Path.Combine(_dir, "all.xlsx");
+        SheetExport.ExportWorkbook(_db, path);
+
+        using (var wb = new ClosedXML.Excel.XLWorkbook(path))
+        {
+            Assert.Contains(wb.Worksheets, x => x.Name == "Personal Info Main");
+            var weekSheet = wb.Worksheets.First(x => x.Name != "Prices" && x.Name != "Personal Info Main");
+            Assert.DoesNotContain(weekSheet.CellsUsed(), c => c.GetString() == "Our cut");
+        }
+
+        var db2 = new Db(Path.Combine(_dir, "t3.db"));
+        var res = SheetImport.Read(path, db2.Garments(), 22);
+        Assert.Equal(2, res.Customers.Count);
+        Assert.Contains(res.Weeks[0].Rows, r => r.Name == "zero phone" && r.IdPhone == "0521112222");   // leading 0 kept
+        Assert.Equal("c", res.Customers.First(c => c.Id == 2).Pay3);
+        SheetImport.SaveInto(db2, res, false, out int customers, out int prices);
+        Assert.Equal(2, customers);
+        Assert.Equal(1, prices);
+        Assert.Equal(25m, db2.Garments().First(x => x.Name == "Ties").PriceCredit);
+        Assert.Equal("דן", db2.Customers()[2].NameHe);
+        Assert.Equal("eli", db2.Customers()[5].NameEn);
+    }
+
+    [Fact]
+    public void ImportReplacesABlankWeekWithTheSameDate()
+    {
+        var w = SheetImport.Read(Fixture("week.csv"), _g, 22).Weeks[0];
+        var blank = _db.CreateWeek(w.Date);              // what a new install starts with
+        var res = SheetImport.Read(Fixture("week.csv"), _g, 22);
+        var (weeks, _, skipped) = SheetImport.SaveInto(_db, res);
+        Assert.Equal(1, weeks);
+        Assert.Empty(skipped);
+        Assert.Single(_db.WeekList());
+        Assert.DoesNotContain(_db.WeekList(), x => x.Id == blank.Id);
+        // a week with orders is never replaced
+        var again = SheetImport.SaveInto(_db, SheetImport.Read(Fixture("week.csv"), _g, 22));
+        Assert.Equal(0, again.weeks);
+        Assert.Single(again.skipped);
+    }
+
+    [Fact]
+    public void ReplaceWeekRowsRestoresASnapshot()
+    {
+        var w = _db.CreateWeek(new DateTime(2026, 12, 13));
+        var r = new OrderRow { WeekId = w.Id, Section = Section.Cash, Position = 3, Name = "z", IdPhone = "050" };
+        r.Counts[G("Shirts")] = 4;
+        _db.ReplaceWeekRows(w.Id, new[] { r });
+        var back = _db.GetWeek(w.Id);
+        var only = Assert.Single(back.Rows);
+        Assert.Equal(4, only.Count(G("Shirts")));
+        Assert.Equal(3, only.Position);
+    }
+
+    [Fact]
+    public void ResponsibleTagCarriesTheWeekSummaryWithoutOurCut()
+    {
+        var w = SheetImport.Read(Fixture("week.csv"), _g, 22).Weeks[0];
+        var s = Calc.Summarize(w, _g, false);
+        var lines = TagBuilder.SummaryLines(w, s);
+        Assert.Contains(lines, l => l.StartsWith("Total: ₪684.00"));
+        Assert.DoesNotContain(lines, l => l.Contains("150.48"));
+    }
+
+    [Fact]
     public void WeekCsvExportReimports()
     {
         var w = SheetImport.Read(Fixture("week.csv"), _g, 22).Weeks[0];
@@ -201,8 +275,9 @@ public class CoreTests : IDisposable
         var w2 = SheetImport.Read(path, _g, 22).Weeks[0];
         Assert.Equal(Calc.Summarize(w, _g, false).Total, Calc.Summarize(w2, _g, false).Total);
         Assert.Equal(w.Rows.Count, w2.Rows.Count);
-        Assert.Contains("Our cut", csv);
-        Assert.Contains("‎₪ 150.48", csv);
+        // workers see the weekly sheet, so "Our cut" stays off it (partners see it in Books / Totals)
+        Assert.DoesNotContain("Our cut", csv);
+        Assert.DoesNotContain("150.48", csv);
     }
 
     [Fact]

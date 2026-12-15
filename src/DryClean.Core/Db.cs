@@ -388,6 +388,26 @@ CREATE INDEX IF NOT EXISTS ix_rows_week ON sheet_rows(week_id);
         tx.Commit();
     }
 
+    /// <summary>Replaces every row of a week in one transaction (used by undo / redo). Rows get new ids.</summary>
+    public void ReplaceWeekRows(long weekId, IEnumerable<OrderRow> rows)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        Exec(c, "DELETE FROM row_counts WHERE row_id IN (SELECT id FROM sheet_rows WHERE week_id=$w)", ("$w", weekId));
+        Exec(c, "DELETE FROM sheet_rows WHERE week_id=$w", ("$w", weekId));
+        foreach (var row in rows)
+        {
+            row.WeekId = weekId;
+            Exec(c, "INSERT INTO sheet_rows(week_id,section,position,name,id_phone,price_override,notes,picked_up) VALUES($w,$s,$p,$n,$i,$o,$no,$pu)",
+                ("$w", weekId), ("$s", (int)row.Section), ("$p", row.Position), ("$n", row.Name ?? ""), ("$i", row.IdPhone ?? ""),
+                ("$o", row.PriceOverride.HasValue ? D(row.PriceOverride.Value) : null), ("$no", row.Notes ?? ""), ("$pu", row.PickedUp ? 1 : 0));
+            row.Id = Scalar<long>(c, "SELECT last_insert_rowid()");
+            foreach (var kv in row.Counts.Where(k => k.Value != 0))
+                Exec(c, "INSERT INTO row_counts(row_id,garment_id,qty) VALUES($r,$g,$q)", ("$r", row.Id), ("$g", kv.Key), ("$q", kv.Value));
+        }
+        tx.Commit();
+    }
+
     /// <summary>Saves a whole week (header and rows) in one go. Used by import.</summary>
     public void SaveWholeWeek(Week w)
     {

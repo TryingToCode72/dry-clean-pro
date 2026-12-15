@@ -33,6 +33,9 @@ static class Program
             File.AppendAllText(Path.Combine(App.DataFolder ?? Path.GetTempPath(), "error.log"), $"[{DateTime.Now:u}] {ex}\n\n");
         }
         catch { }
+        // Menus ask Windows to switch DPI mode for a moment. Some systems (older builds, Wine) refuse,
+        // which is harmless: the menu still works. Log it, but do not interrupt the user.
+        if (ex is System.ComponentModel.Win32Exception && (ex.StackTrace ?? "").Contains("DpiAwareness")) return;
         MessageBox.Show("Something went wrong:\n\n" + ex.Message + "\n\nYour data is saved. Details are in error.log in the data folder (Settings > Open data folder).",
             "Best Clean", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }

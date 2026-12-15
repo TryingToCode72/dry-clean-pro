@@ -92,14 +92,16 @@ public class SettingsPage : Page
         grid.Controls.Add(sheet, 1, 1);
 
         // data
-        var data = Card("Your data", 230);
+        var data = Card("Your data", 270);
         var info = Theme.Label("Everything is saved automatically, as you type, in one file:\n" + App.Db.Path, Theme.Small, Theme.Muted);
         info.Location = new Point(20, 50); info.MaximumSize = new Size(480, 0);
         data.Controls.Add(info);
-        var row = new FlowLayoutPanel { Location = new Point(20, 110), Size = new Size(490, 100), BackColor = Color.White };
+        var row = new FlowLayoutPanel { Location = new Point(20, 100), Size = new Size(490, 150), BackColor = Color.White };
         row.Controls.Add(Theme.Secondary("Back up now…", (s, e) => Backup()));
         row.Controls.Add(Theme.Secondary("Restore a backup…", (s, e) => Restore()));
         row.Controls.Add(Theme.Secondary("Open data folder", (s, e) => Process.Start(new ProcessStartInfo { FileName = App.DataFolder, UseShellExecute = true })));
+        row.Controls.Add(Theme.Tool("export", "Export everything…", (s, e) => WorkbookIO.Export(FindForm())));
+        row.Controls.Add(Theme.Tool("import", "Import workbook…", (s, e) => WorkbookIO.Import(FindForm())));
         data.Controls.Add(row);
         grid.Controls.Add(data, 0, 2);
 

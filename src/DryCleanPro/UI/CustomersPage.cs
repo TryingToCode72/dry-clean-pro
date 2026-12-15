@@ -10,6 +10,7 @@ public class CustomersPage : Page
     readonly TextBox _search;
     readonly CheckBox _showInfo;
     readonly Label _count;
+    readonly EmptyState _empty;
     List<Customer> _rows = new();
     public override string Title => "Customers";
     public override string Subtitle => "Everyone on file, from Personal Info Main";
@@ -22,8 +23,18 @@ public class CustomersPage : Page
         _search = Theme.TextBox("Search ID, name or phone"); _search.Font = Theme.Body; _search.AccessibleName = "Search customers"; _search.Margin = new Padding(0, 0, 12, 0);
         _showInfo = new CheckBox { Text = "Show / edit info fields", AutoSize = true, Margin = new Padding(0, 10, 18, 0), Font = Theme.Body };
         var add = Theme.Primary("+  New customer", (s, e) => AddCustomer()); add.Height = 36;
-        var imp = Theme.Secondary("Import Personal Info CSV…", (s, e) => ImportCsv()); imp.Height = 36;
-        var exp = Theme.Secondary("Export CSV…", (s, e) => ExportCsv()); exp.Height = 36;
+        FlatButton imp = null, exp = null;
+        imp = Theme.Tool("import", "Import", (s, e) => Menus.Pop(imp, new[]
+        {
+            new Menus.Item("Personal Info Main.csv…", "text", null, ImportCsv),
+            new Menus.Item("From a workbook (all sheets)…", "table", null, () => { if (WorkbookIO.Import(FindForm())) Fill(); }),
+        }), drop: true);
+        exp = Theme.Tool("export", "Export", (s, e) => Menus.Pop(exp, new[]
+        {
+            new Menus.Item("Personal Info Main.csv…", "text", null, ExportCsv),
+            new Menus.Item("Everything (one workbook)…", "table", null, () => WorkbookIO.Export(FindForm())),
+        }), drop: true);
+        add.Margin = new Padding(0, 0, 8, 0); imp.Height = exp.Height = 36; imp.Margin = new Padding(0, 0, 8, 0);
         bar.Controls.AddRange(new Control[] { Theme.Box(_search, 300), _showInfo, add, imp, exp });
 
         var card = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(6, 8, 7, 14) };
@@ -39,6 +50,9 @@ public class CustomersPage : Page
         _grid.Columns[(int)C.Id].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
         _grid.Columns[(int)C.He].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
         card.Controls.Add(_grid);
+        _empty = new EmptyState { Dock = DockStyle.Fill, Visible = false };
+        card.Controls.Add(_empty);
+        _empty.BringToFront();
 
         _count = Theme.Label("", Theme.Small, Theme.Muted);
         _count.Dock = DockStyle.Bottom; _count.AutoSize = false; _count.Height = 26;
@@ -57,9 +71,16 @@ public class CustomersPage : Page
             var text = Convert.ToString(_grid.Rows[row].Cells[e.ColumnIndex].Value) ?? "";
             if (SetCell(row, e.ColumnIndex, text)) BeginInvoke(() => Save(row)); else BeginInvoke(() => Render(row));
         };
-        var menu = new ContextMenuStrip();
-        menu.Items.Add("Delete customer", null, (s, e) => DeleteSelected());
-        _grid.ContextMenuStrip = menu;
+        _grid.CellMouseDown += (s, e) =>
+        {
+            if (e.Button == MouseButtons.Right && e.RowIndex >= 0 && e.ColumnIndex >= 0 && !_grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Selected)
+                _grid.CurrentCell = _grid.Rows[e.RowIndex].Cells[e.ColumnIndex];
+        };
+        _grid.MouseUp += (s, e) =>
+        {
+            if (e.Button != MouseButtons.Right || _grid.CurrentCell == null) return;
+            Menus.ShowAt(_grid, Cursor.Position, new[] { new Menus.Item("Delete customer", "trash", "Ctrl+Del", DeleteSelected, Danger: true) });
+        };
         _grid.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete && e.Control) { DeleteSelected(); e.Handled = true; } };
         ApplyInfoVisibility();
     }
@@ -83,7 +104,13 @@ public class CustomersPage : Page
         _grid.Rows.Clear();
         if (_rows.Count > 0) _grid.Rows.Add(_rows.Count);
         for (int i = 0; i < _rows.Count; i++) Render(i);
-        _count.Text = $"{App.Customers.Count} customers  ·  the ID is the number you type in the ID/Phone column of a Credit row  ·  Ctrl+Del deletes a customer";
+        bool none = _rows.Count == 0;
+        _empty.Visible = none;
+        _grid.Visible = !none;
+        if (none)
+            _empty.Set("customers", App.Customers.Count == 0 ? "No customers yet" : $"No customer matches \"{_search.Text.Trim()}\"",
+                App.Customers.Count == 0 ? "Add one with + New customer, or bring in Personal Info Main.csv or your workbook with Import." : "Try part of the name, the Hebrew name, the phone or the ID.");
+        _count.Text = $"{App.Customers.Count} {(App.Customers.Count == 1 ? "customer" : "customers")}  ·  the ID is the number you type in the ID/Phone column of a Credit row  ·  Ctrl+Del deletes a customer";
     }
 
     static Customer Clone(Customer c) => new()

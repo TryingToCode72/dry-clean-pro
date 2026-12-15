@@ -12,6 +12,8 @@ public class Tag
     public string TotalLine { get; set; } = "";
     public List<string> Payment { get; } = new();
     public bool IsResponsibleMarker { get; set; }
+    /// <summary>Printed under אחראי on the last tag: the week's totals (never "Our cut"). Not part of the v3.py text.</summary>
+    public List<string> Summary { get; } = new();
 
     /// <summary>The tag exactly as v3.py formatted it.</summary>
     public string ToText()
@@ -95,6 +97,23 @@ public static class TagBuilder
     /// <summary>
     /// The checks v3.py printed to the console (Target vs Retrieved, Expected vs Calculated), as a list of problems.
     /// </summary>
+    /// <summary>The short week summary printed on the אחראי tag.</summary>
+    public static List<string> SummaryLines(Week week, WeekSummary s, string currency = "₪")
+    {
+        string M(decimal v) => currency + v.ToString("#,0.00", System.Globalization.CultureInfo.InvariantCulture);
+        string O(int n) => n == 1 ? "1 order" : $"{n} orders";
+        var l = new List<string>
+        {
+            $"Week {week.Number} · {week.Date:dd/MM/yyyy}",
+            $"Credit: {O(s.Credit.Orders)} · {M(s.Credit.Price)}",
+            $"Cash: {O(s.Cash.Orders)} · {M(s.Cash.Price)}",
+            $"Total: {M(s.Total)}",
+            $"{O(s.All.Orders)} · {s.All.Pieces} {(s.All.Pieces == 1 ? "piece" : "pieces")}",
+        };
+        if (s.Unexplained != 0) l.Add($"Unexplained: {M(s.Unexplained)}");
+        return l;
+    }
+
     public static List<string> Check(Week week, IReadOnlyList<Garment> garments, IReadOnlyDictionary<long, Customer> customers)
     {
         var problems = new List<string>();

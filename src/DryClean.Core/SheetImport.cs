@@ -15,6 +15,11 @@ public static class SheetImport
         /// <summary>The "Historic" block of the Totals sheets (Received / We paid), if found.</summary>
         public decimal? HistoricReceived { get; set; }
         public decimal? WePaid { get; set; }
+        /// <summary>From a "Personal Info" sheet (row N = customer ID N).</summary>
+        public List<Customer> Customers { get; } = new();
+        /// <summary>From a "Prices" sheet: item name with its prices and Hebrew tag words.</summary>
+        public List<Garment> Prices { get; } = new();
+        public List<string> SheetsRead { get; } = new();
     }
 
     /// <summary>Parses a .xlsx workbook or a .csv export. Nothing is saved; see <see cref="SaveInto"/>.</summary>
@@ -36,6 +41,18 @@ public static class SheetImport
             var title = ws.Name.Trim();
             if (title.Contains("Template", StringComparison.OrdinalIgnoreCase)) continue;
             var grid = ReadGrid(ws);
+            if (title.StartsWith("Personal Info", StringComparison.OrdinalIgnoreCase) || title.Equals("Customers", StringComparison.OrdinalIgnoreCase))
+            {
+                res.Customers.AddRange(ParseCustomers(grid));
+                res.SheetsRead.Add(title);
+                continue;
+            }
+            if (title.Equals("Prices", StringComparison.OrdinalIgnoreCase) || title.Equals("Price list", StringComparison.OrdinalIgnoreCase))
+            {
+                res.Prices.AddRange(ParsePrices(grid));
+                res.SheetsRead.Add(title);
+                continue;
+            }
             if (title.StartsWith("Totals", StringComparison.OrdinalIgnoreCase))
             {
                 var p = ParsePeriod(grid, title);
@@ -48,6 +65,42 @@ public static class SheetImport
             if (w != null) res.Weeks.Add(w);
         }
         return res;
+    }
+
+    /// <summary>Personal Info Main layout: row N is customer ID N; English name, Info 1-3, phone, Hebrew name, notes.</summary>
+    public static List<Customer> ParseCustomers(List<string[]> grid)
+    {
+        var list = new List<Customer>();
+        for (int i = 0; i < grid.Count; i++)
+        {
+            var r = grid[i];
+            if (r == null || r.All(x => string.IsNullOrWhiteSpace(x))) continue;
+            list.Add(new Customer
+            {
+                Id = i + 1, NameEn = Cell(r, 0), Pay1 = Cell(r, 1), Pay2 = Cell(r, 2), Pay3 = Cell(r, 3), Phone = Cell(r, 4), NameHe = Cell(r, 5),
+                Notes = string.Join(", ", r.Skip(6).Select(x => (x ?? "").Trim()).Where(x => x.Length > 0)),
+            });
+        }
+        return list;
+    }
+
+    /// <summary>Prices sheet: header row (Item, Credit price, Cash price, Hebrew (1), Hebrew (2+), Main column).</summary>
+    public static List<Garment> ParsePrices(List<string[]> grid)
+    {
+        var list = new List<Garment>();
+        foreach (var r in grid.Skip(1))
+        {
+            var name = Cell(r, 0);
+            if (name.Length == 0) continue;
+            var credit = Parse.Money(Cell(r, 1));
+            if (credit == null) continue;
+            list.Add(new Garment
+            {
+                Name = name, PriceCredit = credit.Value, PriceCash = Parse.Money(Cell(r, 2)) ?? credit.Value,
+                HeSingular = Cell(r, 3), HePlural = Cell(r, 4), IsMain = !Cell(r, 5).Equals("no", StringComparison.OrdinalIgnoreCase),
+            });
+        }
+        return list;
     }
 
     static List<string[]> ReadGrid(IXLWorksheet ws)
@@ -217,13 +270,43 @@ public static class SheetImport
     }
 
     /// <summary>Saves what was read, skipping weeks whose date is already in the app.</summary>
-    public static (int weeks, int periods, List<string> skipped) SaveInto(Db db, Result res)
+    public static (int weeks, int periods, List<string> skipped) SaveInto(Db db, Result res) => SaveInto(db, res, false, out _, out _);
+
+    /// <summary>Saves what was read. Weeks and periods already in the app are skipped. Customers with an ID already
+    /// in the app are replaced only when replaceCustomers is true. Prices update the items with the same name.</summary>
+    public static (int weeks, int periods, List<string> skipped) SaveInto(Db db, Result res, bool replaceCustomers, out int customers, out int prices)
     {
+        customers = 0; prices = 0;
+        var known = db.Customers();
+        foreach (var c in res.Customers)
+        {
+            if (known.ContainsKey(c.Id) && !replaceCustomers) continue;
+            db.SaveCustomer(c);
+            customers++;
+        }
+        if (res.Prices.Count > 0)
+        {
+            var gs = db.Garments();
+            foreach (var p in res.Prices)
+            {
+                var g = gs.FirstOrDefault(x => x.Name.Equals(p.Name, StringComparison.OrdinalIgnoreCase));
+                if (g == null) continue;
+                if (g.PriceCredit == p.PriceCredit && g.PriceCash == p.PriceCash && g.HeSingular == p.HeSingular && g.HePlural == p.HePlural) continue;
+                g.PriceCredit = p.PriceCredit; g.PriceCash = p.PriceCash;
+                if (p.HeSingular.Length > 0) g.HeSingular = p.HeSingular;
+                if (p.HePlural.Length > 0) g.HePlural = p.HePlural;
+                prices++;
+            }
+            if (prices > 0) db.SaveGarments(gs);
+        }
         var existing = db.WeekList();
         var skipped = new List<string>();
         int weeks = 0, periods = 0;
         foreach (var w in res.Weeks.OrderBy(x => x.Date))
         {
+            // A blank week (like the one a new install starts with) gives way to the imported one.
+            foreach (var blank in existing.Where(e => e.Date == w.Date || e.Number == w.Number).ToList())
+                if (db.GetWeek(blank.Id).Rows.All(r => r.Section == Section.Responsible || r.IsEmpty)) { db.DeleteWeek(blank.Id); existing.Remove(blank); }
             if (existing.Any(e => e.Date == w.Date)) { skipped.Add($"Week of {w.Date:d MMM yyyy} is already in the app."); continue; }
             if (w.Number == 0 || existing.Any(e => e.Number == w.Number)) w.Number = db.NextWeekNumber();
             db.SaveWholeWeek(w);

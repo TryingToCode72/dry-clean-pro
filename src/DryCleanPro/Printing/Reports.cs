@@ -59,7 +59,7 @@ public static class Reports
             if (sec != Section.Responsible)
             {
                 var t = s.For(sec);
-                var tot = new[] { "Total", "" }.Concat(cols.Select(c => t.Count(c.Id).ToString())).Concat(new[] { App.Money(t.Price), $"{t.Orders} orders, {t.Pieces} pieces" }).ToArray();
+                var tot = new[] { "Total", "" }.Concat(cols.Select(c => t.Count(c.Id).ToString())).Concat(new[] { App.Money(t.Price), $"{t.Orders} order{(t.Orders == 1 ? "" : "s")}, {t.Pieces} piece{(t.Pieces == 1 ? "" : "s")}" }).ToArray();
                 doc.Add(6, (g, x, y, wd) => PrintKit.Row(g, x, y, wd, 6, tot, W, A, fBB, Tot, topRule: true));
             }
             doc.Add(5, (g, x, y, wd) => { });
@@ -82,7 +82,6 @@ public static class Reports
                 ("Justified discrepancy" + (string.IsNullOrWhiteSpace(w.JustifiedNote) ? "" : $" ({w.JustifiedNote})"), App.Money(s.Justified), false),
                 ("Sum", App.Money(s.Unexplained), false),
                 ("Total", App.Money(s.Total), true),
-                ($"Our cut ({w.CutPercent:0.##}%)", App.Money(s.OurCut), true),
             };
             float yy = y;
             foreach (var (l, v, bold) in lines)

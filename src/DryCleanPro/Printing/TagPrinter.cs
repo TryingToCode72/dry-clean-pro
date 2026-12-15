@@ -11,7 +11,13 @@ public static class TagPrinter
     static List<TagLine> Lines(Tag t)
     {
         var l = new List<TagLine>();
-        if (t.IsResponsibleMarker) { l.Add(new TagLine(Hebrew.Responsible, true, 1.8f)); return l; }
+        if (t.IsResponsibleMarker)
+        {
+            l.Add(new TagLine(Hebrew.Responsible, true, t.Summary.Count > 0 ? 1.45f : 1.8f));
+            if (t.Summary.Count > 0) l.Add(new TagLine("", false, 0.6f));
+            for (int i = 0; i < t.Summary.Count; i++) l.Add(new TagLine(t.Summary[i], i == 0 || t.Summary[i].StartsWith("Total"), 0.82f));
+            return l;
+        }
         l.Add(new TagLine(t.Name, true, 1.25f));
         if (!string.IsNullOrEmpty(t.Phone)) l.Add(new TagLine(t.Phone, false, 1f));
         l.Add(new TagLine("", false, 0.5f));

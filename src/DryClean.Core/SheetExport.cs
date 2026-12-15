@@ -72,7 +72,7 @@ public static class SheetExport
                 if (k >= rows.Count) continue;
                 var r = rows[k];
                 ws.Cell(row, 1).Value = r.Name;
-                if (long.TryParse(r.IdPhone, out var idn)) ws.Cell(row, 2).Value = idn; else ws.Cell(row, 2).Value = r.IdPhone;
+                if (!(r.IdPhone ?? "").StartsWith("0") && long.TryParse(r.IdPhone, out var idn)) ws.Cell(row, 2).Value = idn; else ws.Cell(row, 2).Value = r.IdPhone;
                 for (int i = 0; i < nCols; i++) ws.Cell(row, 3 + i).Value = r.Count(main[i].Id);
                 ws.Cell(row, priceCol).Value = Calc.Price(r, allGarments);
                 var notes = string.Join(" · ", new[] { ExtrasText(r, allGarments), r.Notes }.Where(s => !string.IsNullOrWhiteSpace(s)));
@@ -137,14 +137,7 @@ public static class SheetExport
         ws.Cell(row + 4, priceCol).FormulaA1 = $"{L(priceCol)}{row + 2}-{L(priceCol)}{row + 3}";
         ws.Range(row + 2, priceCol, row + 4, priceCol).Style.NumberFormat.Format = MoneyFormat;
 
-        int cutRow = row + 14;
-        ws.Cell(cutRow, 3).Value = "Total";
-        ws.Cell(cutRow, 4).Value = "Our cut";
-        ws.Range(cutRow, 3, cutRow, 4).Style.Font.Bold = true;
-        ws.Cell(cutRow + 1, 3).FormulaA1 = $"{L(priceCol)}{tRow}";
-        ws.Cell(cutRow + 1, 4).FormulaA1 = $"C{cutRow + 1}*{(w.CutPercent / 100m).ToString(CultureInfo.InvariantCulture)}";
-        ws.Range(cutRow + 1, 3, cutRow + 1, 4).Style.NumberFormat.Format = MoneyFormat;
-        ws.Cell(cutRow + 1, 4).Style.Fill.BackgroundColor = CutFill;
+        // "Our cut" is left off the weekly sheets on purpose: only partners see it, on the Totals sheets and in Books.
 
         ws.Column(1).Width = 22;
         ws.Column(2).Width = 12;
@@ -274,8 +267,23 @@ public static class SheetExport
             r++;
         }
         ps.Columns().AdjustToContents();
+        WritePersonalInfo(wb.Worksheets.Add(Unique("Personal Info Main")), db.Customers());
         if (wb.Worksheets.Count == 0) wb.Worksheets.Add("Empty");
         wb.SaveAs(path);
+    }
+
+    /// <summary>Customers in the same layout as "Personal Info Main.csv": row N is customer ID N
+    /// (English name, Info 1, Info 2, Info 3, phone, Hebrew name, notes), so gaps in IDs are blank rows.</summary>
+    public static void WritePersonalInfo(IXLWorksheet ws, IReadOnlyDictionary<long, Customer> customers)
+    {
+        long max = customers.Count == 0 ? 0 : customers.Keys.Max();
+        for (long id = 1; id <= max; id++)
+        {
+            if (!customers.TryGetValue(id, out var c)) continue;
+            var v = new[] { c.NameEn, c.Pay1, c.Pay2, c.Pay3, c.Phone, c.NameHe, c.Notes };
+            for (int k = 0; k < v.Length; k++) if (!string.IsNullOrEmpty(v[k])) ws.Cell((int)id, k + 1).SetValue(v[k]);
+        }
+        ws.Columns(1, 7).Width = 18;
     }
 
     /// <summary>Week as CSV in the same layout as "Best Clean Main.csv" (what v3.py read).</summary>
@@ -320,8 +328,8 @@ public static class SheetExport
         Line(pad.Append("justified discrepancy").Append(just == 0 ? "" : Money(just)).ToArray());
         Line(pad.Append("sum").Append(Money(disc - just)).ToArray());
         Line();
-        Line("", "", "Total", "Our cut");
-        Line("", "", Money(s.Total), Money(s.OurCut));
+        Line("", "", "Total");
+        Line("", "", Money(s.Total));
         return sb.ToString();
     }
 }

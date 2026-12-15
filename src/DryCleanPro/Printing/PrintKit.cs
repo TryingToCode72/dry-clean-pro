@@ -34,23 +34,8 @@ public static class PrintKit
         }
         var renderDir = Environment.GetEnvironmentVariable("BESTCLEAN_RENDER_DIR");
         if (!string.IsNullOrEmpty(renderDir)) { RenderToPngs(doc, renderDir); return; }
-        if (PrinterSettings.InstalledPrinters.Count == 0)
-        {
-            DryCleanPro.UI.Ask.Show(owner, "No printer is installed on this computer. Add a printer in Windows Settings (or turn on \"Microsoft Print to PDF\") and try again.",
-                "Print", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
-        using var dlg = new PrintPreviewDialog
-        {
-            Document = doc, Width = 1100, Height = 850, StartPosition = FormStartPosition.CenterParent,
-            Text = "Print preview — click the printer button (top left) to print", UseAntiAlias = true,
-        };
-        try { dlg.ShowDialog(owner); }
-        catch (InvalidPrinterException)
-        {
-            DryCleanPro.UI.Ask.Show(owner, "No printer is installed. Add a printer in Windows (or \"Microsoft Print to PDF\") and try again.",
-                "Print", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        }
+        using var dlg = new PreviewForm(doc, printerSettingKey, doc.DocumentName);
+        dlg.ShowDialog(owner);
     }
 
     /// <summary>Draws text in a box; Hebrew is laid out right-to-left. align: -1 left, 0 centre, 1 right.</summary>

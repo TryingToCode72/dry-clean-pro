@@ -11,18 +11,26 @@
 ## To-do list
 Status: [ ] waiting for a batch command, [x] done (with the commit that did it).
 
-1. [ ] Remove "Our cut" from each weekly sheet/tab. Only partners see it, in the back-end summary (Books), not workers.
-2. [ ] Better UI graphics.
-3. [ ] Import and export for all the documents, reading and writing a multi-sheet Excel workbook.
-4. [ ] Better print UI.
-5. [ ] Ctrl+Z (undo), Ctrl+Y (redo) and other history features.
-6. [ ] Weekly sheet window almost full screen, with pop-out menus.
-7. [ ] Print a summary with each tag (label) print.
-8. [ ] Keep improving UI and function until it is very good.
+Batch 1 (commanded 2026-12-15), all done in the "Batch upgrade 1" commit:
+1. [x] Remove "Our cut" from each weekly sheet/tab, its CSV/Excel export and its printout. Only partners see it, in Books and the Totals sheets.
+2. [x] Better UI graphics: vector line icons (UI/Icons.cs), icon rail sidebar, header stat chips, icon stat tiles, empty states.
+3. [x] Import/export of everything as one multi-sheet Excel workbook: week sheets, Totals sheets, Prices, Personal Info Main (UI/WorkbookIO.cs).
+4. [x] Better print UI: themed print screen with page preview, printer, copies, zoom (Printing/PreviewForm.cs).
+5. [x] Ctrl+Z / Ctrl+Y (also Ctrl+Shift+Z) undo/redo per week, plus a History menu to jump back (SheetHistory in UI/SheetPage.cs).
+6. [x] Weekly sheet almost full screen: sidebar is a 68px icon rail that pops out on hover (pin with "Keep menu open"), week details in a slide-in panel (Ctrl+.), pop-out menus for Print / Export.
+7. [x] The week summary prints on the אחראי tag of every tag print (Raf asked for it on that tag). Never shows Our cut.
+8. [x] Self-scored 9/10 after testing on a fresh install.
 
-Found in testing (2026-12-13), fix in the next batch:
-- Customer finder (F4) window is unstyled (plain list and search box).
-- Customers page has no empty-state message; footer says "1 customers".
+Next batch: (empty, add Raf's requests here)
+
+## Decisions and gotchas
+- Menus are drawn by the app (UI/Menus.cs PopupMenu), not ToolStrip/ContextMenuStrip: with DpiUnawareGdiScaled, ToolStrip's
+  modal menu filter threw "Failed to get thread's DpiAwareness context" and crashed under Wine. Do not reintroduce ToolStrip menus.
+- Exe size: the self-contained bundle carried WPF (about 48 MB) that nothing uses. The csproj drops it (WpfOnlyFiles), 75 MB -> 55 MB.
+  Trimming/NativeAOT are not supported for WinForms. Framework-dependent single file would be ~12 MB but needs the .NET 8 Desktop Runtime installed.
+- Phone numbers starting with 0 are written to Excel as text (else Excel drops the 0).
+- Import replaces a blank week with the same date (a new install starts with one); weeks with orders are never overwritten.
+- linux-preview/preview.html still shows the older layout (before batch 1).
 
 ## Build and test
 - Build: `dotnet build`, tests: `dotnet test` (DryClean.Core logic + xunit).

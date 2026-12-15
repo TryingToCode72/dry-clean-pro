@@ -72,16 +72,28 @@ public class SectionView : Panel
             if (Kind(e.ColumnIndex) == ColKind.IdPhone && _section == Section.Credit) e.ToolTipText = "Customer ID. Press F4 or double-click to look a customer up.";
         };
 
-        var menu = new ContextMenuStrip();
-        menu.Items.Add("Insert row above  (Ins)", null, (s, e) => { if (_grid.CurrentCell != null) InsertAt(_grid.CurrentCell.RowIndex); });
-        menu.Items.Add("Delete row  (Ctrl+Del)", null, (s, e) => DeleteSelectedRows());
-        menu.Items.Add("Move row up", null, (s, e) => MoveRow(-1));
-        menu.Items.Add("Move row down", null, (s, e) => MoveRow(1));
-        if (section == Section.Credit) { menu.Items.Add(new ToolStripSeparator()); menu.Items.Add("Look up customer…  (F4)", null, (s, e) => { if (_grid.CurrentCell != null) PickCustomer(_grid.CurrentCell.RowIndex); }); }
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Copy  (Ctrl+C)", null, (s, e) => { var d = _grid.GetClipboardContent(); if (d != null) Clipboard.SetDataObject(d); });
-        menu.Items.Add("Paste  (Ctrl+V)", null, (s, e) => _grid.Paste());
-        _grid.ContextMenuStrip = menu;
+        var items = new List<Menus.Item>
+        {
+            new("Insert line above", "plus", "Ins", () => { if (_grid.CurrentCell != null) InsertAt(_grid.CurrentCell.RowIndex); }),
+            new("Move line up", "up", null, () => MoveRow(-1)),
+            new("Move line down", "down", null, () => MoveRow(1)),
+        };
+        if (section == Section.Credit) { items.Add(Menus.Sep); items.Add(new("Find a customer…", "search", "F4", () => { if (_grid.CurrentCell != null) PickCustomer(_grid.CurrentCell.RowIndex); })); }
+        items.Add(Menus.Sep);
+        items.Add(new("Copy", "table", "Ctrl+C", () => { var d = _grid.GetClipboardContent(); if (d != null) Clipboard.SetDataObject(d); }));
+        items.Add(new("Paste", "import", "Ctrl+V", () => _grid.Paste()));
+        items.Add(Menus.Sep);
+        items.Add(new("Delete line", "trash", "Ctrl+Del", DeleteSelectedRows, Danger: true));
+        _grid.MouseUp += (s, e) => { if (e.Button == MouseButtons.Right) Menus.ShowAt(_grid, Cursor.Position, items); };
+        _grid.KeyDown += (s, e) =>
+        {
+            if ((e.KeyCode == Keys.Apps || (e.KeyCode == Keys.F10 && e.Shift)) && _grid.CurrentCell != null && !_grid.IsCurrentCellInEditMode)
+            {
+                var r = _grid.GetCellDisplayRectangle(_grid.CurrentCell.ColumnIndex, _grid.CurrentCell.RowIndex, false);
+                Menus.ShowAt(_grid, _grid.PointToScreen(new Point(r.Left + 8, r.Bottom)), items);
+                e.Handled = true;
+            }
+        };
         _grid.CellMouseDown += (s, e) =>
         {
             if (e.Button == MouseButtons.Right && e.RowIndex >= 0 && e.ColumnIndex >= 0 && !_grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Selected)
@@ -127,7 +139,7 @@ public class SectionView : Panel
         p.DefaultCellStyle.Font = new Font(Theme.FontName, 10f, FontStyle.Bold);
         var n = Col("Notes", 240, ColKind.Notes);
         n.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-        n.MinimumWidth = 110;
+        n.MinimumWidth = 80;
         if (_section == Section.Credit)
         {
             var l = Col("On file (from ID)", LookupWidth, ColKind.Lookup, ro: true);
@@ -239,7 +251,7 @@ public class SectionView : Panel
                 ColKind.Name => "Total",
                 ColKind.Count => t.Count(tag.GarmentId).ToString(),
                 ColKind.Price => App.Money(t.Price),
-                ColKind.Lookup => $"{t.Orders} orders · {t.Pieces} pieces",
+                ColKind.Lookup => $"{t.Orders} {(t.Orders == 1 ? "order" : "orders")} · {t.Pieces} {(t.Pieces == 1 ? "piece" : "pieces")}",
                 _ => "",
             };
         }

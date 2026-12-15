@@ -105,6 +105,21 @@ public static class Theme
     }
     public static FlatButton Secondary(string text, EventHandler onClick = null) => MakeButton(text, Color.White, AccentLight, Text, onClick, Border);
     public static FlatButton DangerButton(string text, EventHandler onClick = null) => MakeButton(text, Color.White, Color.FromArgb(255, 241, 244), Danger, onClick, Color.FromArgb(254, 205, 211));
+    static readonly ToolTip Tips = new() { InitialDelay = 350, ReshowDelay = 100 };
+    public static void Tip(Control c, string text) => Tips.SetToolTip(c, text);
+
+    /// <summary>Secondary button with a line icon. With no text it is a square icon button with a tooltip.</summary>
+    public static FlatButton Tool(string icon, string text, EventHandler onClick = null, string tip = null, bool drop = false)
+    {
+        var b = Secondary(text ?? "", onClick);
+        b.IconName = icon; b.IconColor = Accent; b.DropArrow = drop; b.Height = 38;
+        int tw = string.IsNullOrEmpty(text) ? 0 : TextRenderer.MeasureText(text, BodyBold).Width;
+        b.Width = string.IsNullOrEmpty(text) ? 40 : tw + 18 + 8 + 30 + (drop ? 18 : 0);
+        b.AccessibleName = tip ?? text;
+        if (tip != null) Tip(b, tip);
+        return b;
+    }
+
     public static FlatButton SuccessButton(string text, EventHandler onClick = null) => MakeButton(text, Success, Color.FromArgb(4, 120, 87), Color.White, onClick);
 
     static FlatButton MakeButton(string text, Color back, Color hover, Color fore, EventHandler onClick, Color? border = null)
@@ -301,9 +316,33 @@ public class FlatButton : Control
         if (Focused && Gradient)
             using (var p = new Pen(Color.FromArgb(160, 255, 255, 255), 1.5f)) g.DrawPath(p, Theme.Rounded(RectangleF.Inflate(r, -2, -2), Radius - 2));
         var tr = Rectangle.Round(r);
-        TextRenderer.DrawText(g, Text, Font, tr, Enabled ? ForeColor : Theme.Muted,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        var fg = Enabled ? (IconColor ?? ForeColor) : Theme.Faint;
+        if (IconName == null && !DropArrow)
+        {
+            TextRenderer.DrawText(g, Text, Font, tr, Enabled ? ForeColor : Theme.Muted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            return;
+        }
+        // icon + text (+ chevron), centred as one group
+        const int ic = 18, gap = 8, chev = 12;
+        int tw = string.IsNullOrEmpty(Text) ? 0 : TextRenderer.MeasureText(Text, Font).Width - 6;
+        int groupW = (IconName != null ? ic : 0) + (tw > 0 && IconName != null ? gap : 0) + tw + (DropArrow ? gap - 2 + chev : 0);
+        float x = r.X + (r.Width - groupW) / 2f, cy = r.Y + r.Height / 2f;
+        if (IconName != null) { Icons.Draw(g, IconName, new RectangleF(x, cy - ic / 2f, ic, ic), fg, 1.8f); x += ic + (tw > 0 ? gap : 0); }
+        if (tw > 0)
+        {
+            TextRenderer.DrawText(g, Text, Font, new Rectangle((int)x - 3, (int)r.Y, tw + 8, (int)r.Height), Enabled ? ForeColor : Theme.Muted,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
+            x += tw;
+        }
+        if (DropArrow) Icons.Draw(g, "chevron", new RectangleF(x + gap - 2, cy - chev / 2f, chev, chev), Enabled ? Theme.Mix(ForeColor, Color.White, 0.25f) : Theme.Faint, 2f);
     }
+
+    /// <summary>Optional line icon (see <see cref="Icons"/>) drawn before the text.</summary>
+    public string IconName { get; set; }
+    public Color? IconColor { get; set; }
+    /// <summary>Shows a small chevron after the text: the button opens a pop-out menu.</summary>
+    public bool DropArrow { get; set; }
 }
 
 /// <summary>White rounded card with a soft shadow.</summary>
@@ -353,6 +392,8 @@ public class StatTile : CardPanel
         AccentColor = accent;
     }
     public Color AccentColor { get; set; }
+    /// <summary>Optional line icon (see Icons) shown top right.</summary>
+    public string IconName { get; set; }
     public string Value
     {
         get => _target;
@@ -389,9 +430,18 @@ public class StatTile : CardPanel
         using (var br = Theme.Gradient(new RectangleF(b.X, b.Y, b.Width, 4), AccentColor, Theme.Mix(AccentColor, Theme.Accent2, 0.6f), angle: 0f))
             g.FillRectangle(br, b.X, b.Y, b.Width, 4);
         g.ResetClip();
-        // tinted dot by the caption
-        using (var dot = new SolidBrush(AccentColor)) g.FillEllipse(dot, b.Right - 30, b.Y + 18, 10, 10);
-        using (var halo = new SolidBrush(Color.FromArgb(40, AccentColor))) g.FillEllipse(halo, b.Right - 35, b.Y + 13, 20, 20);
+        if (IconName != null)
+        {
+            // line icon in a tinted circle, top right
+            var c = new RectangleF(b.Right - 52, b.Y + 16, 34, 34);
+            using (var halo = Theme.Gradient(c, Color.FromArgb(28, AccentColor), Color.FromArgb(56, AccentColor), angle: 45f)) g.FillEllipse(halo, c);
+            Icons.Draw(g, IconName, RectangleF.Inflate(c, -9, -9), AccentColor, 1.8f);
+        }
+        else
+        {
+            using (var dot = new SolidBrush(AccentColor)) g.FillEllipse(dot, b.Right - 30, b.Y + 18, 10, 10);
+            using (var halo = new SolidBrush(Color.FromArgb(40, AccentColor))) g.FillEllipse(halo, b.Right - 35, b.Y + 13, 20, 20);
+        }
     }
 }
 
@@ -452,6 +502,8 @@ public class Page : UserControl
 {
     public virtual string Title => "";
     public virtual string Subtitle => "";
+    /// <summary>Figures shown on the right of the page header (empty for most pages).</summary>
+    public virtual IReadOnlyList<HeaderStat> HeaderStats => null;
     public virtual void OnShown() { }
     public Page()
     {
@@ -470,5 +522,32 @@ public class Page : UserControl
         };
         f.Controls.AddRange(controls);
         return f;
+    }
+}
+
+/// <summary>Friendly empty state: an icon in a soft circle, a title and one line of help.</summary>
+public class EmptyState : Control
+{
+    string _icon = "sheet", _title = "", _text = "";
+    static readonly Font TitleFont = new(Theme.FontName, 13f, FontStyle.Bold);
+    public EmptyState()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.White;
+    }
+    public void Set(string icon, string title, string text) { _icon = icon; _title = title; _text = text; AccessibleName = title + ". " + text; Invalidate(); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(BackColor);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        float cx = Width / 2f, cy = Height / 2f - 40;
+        var circle = new RectangleF(cx - 36, cy - 36, 72, 72);
+        using (var b = Theme.Gradient(circle, Theme.AccentLight, Theme.AccentSoft, angle: 45f)) g.FillEllipse(b, circle);
+        Icons.Draw(g, _icon, RectangleF.Inflate(circle, -20, -20), Theme.Accent, 2f);
+        var tr = new Rectangle(0, (int)(cy + 48), Width, 28);
+        TextRenderer.DrawText(g, _title, TitleFont, tr, Theme.Text, TextFormatFlags.HorizontalCenter);
+        var br = new Rectangle(Width / 2 - 260, (int)(cy + 80), 520, 50);
+        TextRenderer.DrawText(g, _text, Theme.Body, br, Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak);
     }
 }

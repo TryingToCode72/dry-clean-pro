@@ -22,4 +22,25 @@
   <ItemGroup>
     <ProjectReference Include="..\DryClean.Core\DryClean.Core.csproj" />
   </ItemGroup>
+  <!--
+    Size: the Windows Desktop runtime pack ships WPF too (about 48 MB of DLLs) even though this app only uses
+    WinForms. Nothing in WinForms, ClosedXML or SQLite references these files (checked), so they are left out of
+    the self-contained exe. This roughly halves the download and still needs no .NET install on the PC.
+  -->
+  <PropertyGroup>
+    <WpfOnlyFiles>D3DCompiler_47_cor3;DirectWriteForwarder;Microsoft.DiaSymReader.Native.amd64;PenImc_cor3;PresentationCore;PresentationFramework-SystemCore;PresentationFramework-SystemData;PresentationFramework-SystemDrawing;PresentationFramework-SystemXml;PresentationFramework-SystemXmlLinq;PresentationFramework.Aero;PresentationFramework.Aero2;PresentationFramework.AeroLite;PresentationFramework.Classic;PresentationFramework.Luna;PresentationFramework.Royale;PresentationFramework;PresentationNative_cor3;PresentationUI;ReachFramework;System.Printing;System.Windows.Controls.Ribbon;System.Windows.Input.Manipulations;System.Windows.Presentation;System.Xaml;UIAutomationClient;UIAutomationClientSideProviders;UIAutomationProvider;UIAutomationTypes;WindowsBase;WindowsFormsIntegration;vcruntime140_cor3;wpfgfx_cor3</WpfOnlyFiles>
+  </PropertyGroup>
+  <Target Name="DropWpfFromRuntimePack" AfterTargets="ResolveRuntimePackAssets">
+    <ItemGroup>
+      <_WpfAsset Include="@(RuntimePackAsset)" Condition="$([System.String]::Copy(';$(WpfOnlyFiles);').Contains(';%(RuntimePackAsset.Filename);'))" />
+      <RuntimePackAsset Remove="@(_WpfAsset)" />
+    </ItemGroup>
+    <Message Importance="high" Text="Left out of the exe (WPF only): @(_WpfAsset->Count()) files" />
+  </Target>
+  <Target Name="DropWpfFromPublish" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <_WpfPublish Include="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy(';$(WpfOnlyFiles);').Contains(';%(ResolvedFileToPublish.Filename);'))" />
+      <ResolvedFileToPublish Remove="@(_WpfPublish)" />
+    </ItemGroup>
+  </Target>
 </Project>
