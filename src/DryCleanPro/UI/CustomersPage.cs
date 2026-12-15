@@ -8,7 +8,7 @@ public class CustomersPage : Page
 {
     readonly SheetGrid _grid;
     readonly TextBox _search;
-    readonly CheckBox _showInfo;
+    readonly Toggle _showInfo;
     readonly Label _count;
     readonly EmptyState _empty;
     List<Customer> _rows = new();
@@ -19,10 +19,16 @@ public class CustomersPage : Page
 
     public CustomersPage()
     {
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 52, WrapContents = false, BackColor = Theme.Bg };
-        _search = Theme.TextBox("Search ID, name or phone"); _search.Font = Theme.Body; _search.AccessibleName = "Search customers"; _search.Margin = new Padding(0, 0, 12, 0);
-        _showInfo = new CheckBox { Text = "Show / edit info fields", AutoSize = true, Margin = new Padding(0, 10, 18, 0), Font = Theme.Body };
-        var add = Theme.Primary("+  New customer", (s, e) => AddCustomer()); add.Height = 36;
+        var bar = new Panel { Dock = DockStyle.Top, Height = 56, BackColor = Theme.Bg };
+        var left = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false, BackColor = Theme.Bg, Padding = new Padding(0, 2, 0, 0) };
+        var right = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, BackColor = Theme.Bg, Padding = new Padding(0, 2, 0, 0) };
+        _search = Theme.TextBox("Search ID, name or phone"); _search.Font = Theme.Body; _search.AccessibleName = "Search customers";
+        var searchBox = Theme.Box(_search, 320); searchBox.IconName = "search"; searchBox.Margin = new Padding(0, 1, 18, 0);
+        _showInfo = new Toggle { Margin = new Padding(0, 7, 8, 0), AccessibleName = "Show and edit the info fields" };
+        var infoText = Theme.Label("Show info fields", Theme.Body, Theme.Text); infoText.Margin = new Padding(0, 10, 0, 0);
+        infoText.Click += (s, e) => _showInfo.Checked = !_showInfo.Checked; infoText.Cursor = Cursors.Hand;
+        left.Controls.AddRange(new Control[] { searchBox, _showInfo, infoText });
+        var add = Theme.Primary("New customer", (s, e) => AddCustomer()); add.IconName = "plus"; add.IconColor = Color.White; add.Width = 158; add.Height = 40;
         FlatButton imp = null, exp = null;
         imp = Theme.Tool("import", "Import", (s, e) => Menus.Pop(imp, new[]
         {
@@ -34,8 +40,9 @@ public class CustomersPage : Page
             new Menus.Item("Personal Info Main.csv…", "text", null, ExportCsv),
             new Menus.Item("Everything (one workbook)…", "table", null, () => WorkbookIO.Export(FindForm())),
         }), drop: true);
-        add.Margin = new Padding(0, 0, 8, 0); imp.Height = exp.Height = 36; imp.Margin = new Padding(0, 0, 8, 0);
-        bar.Controls.AddRange(new Control[] { Theme.Box(_search, 300), _showInfo, add, imp, exp });
+        add.Margin = new Padding(0, -1, 0, 0); imp.Margin = new Padding(0, 0, 8, 0); exp.Margin = new Padding(0, 0, 12, 0);
+        right.Controls.AddRange(new Control[] { imp, exp, add });
+        bar.Controls.Add(left); bar.Controls.Add(right);
 
         var card = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(6, 8, 7, 14) };
         _grid = new SheetGrid { Dock = DockStyle.Fill, ScrollBars = ScrollBars.Both, FooterRows = 0 };

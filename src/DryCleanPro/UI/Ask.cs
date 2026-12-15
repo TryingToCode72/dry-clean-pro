@@ -23,7 +23,20 @@ public sealed class Ask : Form
         return f.ShowDialog(owner);
     }
 
-    Ask(string text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon)
+    /// <summary>
+    /// The same themed card with a few labelled inputs under the text (e.g. From week / To week).
+    /// Returns true when the main button (or Enter) was pressed.
+    /// </summary>
+    public static bool Fields(IWin32Window owner, string caption, string text, string okLabel, params (string label, Control input)[] fields)
+    {
+        using var f = new Ask(text ?? "", caption, MessageBoxButtons.OKCancel, MessageBoxIcon.None, okLabel, fields, '+');
+        return f.ShowDialog(owner) == DialogResult.OK;
+    }
+
+    Control _firstInput;
+
+    Ask(string text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon,
+        string okLabel = null, (string label, Control input)[] fields = null, char glyph = '\0')
     {
         _caption = caption; _message = text;
         (_tone, _glyph) = icon switch
@@ -33,6 +46,7 @@ public sealed class Ask : Form
             MessageBoxIcon.Question => (Theme.Accent, '?'),
             _ => (Theme.Accent2, 'i'),
         };
+        if (glyph != '\0') { _glyph = glyph; _tone = Theme.Accent; }
         Text = caption;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterParent;
@@ -48,7 +62,24 @@ public sealed class Ask : Form
         var measured = TextRenderer.MeasureText(text, Theme.Body, new Size(textW, int.MaxValue), TextFormatFlags.WordBreak);
         int textH = Math.Min(measured.Height, 420);
         _textRect = new Rectangle(72, 62, textW, textH);
-        ClientSize = new Size(width, _textRect.Bottom + 100);
+        int contentBottom = _textRect.Bottom;
+        if (fields != null)
+        {
+            // one row per input: label on the left, rounded input box on the right
+            int fy = _textRect.Bottom + 16;
+            foreach (var (label, input) in fields)
+            {
+                var l = new Label { Text = label, AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, BackColor = Color.White };
+                var box = Theme.Box(input, Math.Max(110, input.Width + 20));
+                box.Location = new Point(72 + 150, fy);
+                l.Location = new Point(72, fy + (box.Height - l.PreferredHeight) / 2);
+                Controls.Add(l); Controls.Add(box);
+                _firstInput ??= input;
+                fy += box.Height + 12;
+            }
+            contentBottom = fy - 12 + 8;
+        }
+        ClientSize = new Size(width, contentBottom + 100);
 
         // Long lists (e.g. 25 sheet problems) scroll instead of growing past the screen.
         if (measured.Height > 420)
@@ -75,13 +106,14 @@ public sealed class Ask : Form
         for (int i = labels.Length - 1; i >= 0; i--)
         {
             var (label, result) = labels[i];
+            if (i == 0 && okLabel != null) label = okLabel;
             var b = i == 0 ? (destructive ? Theme.DangerButton(label) : Theme.Primary(label)) : Theme.Secondary(label);
             b.Width = Math.Max(96, b.Width);
             x -= b.Width;
             b.Location = new Point(x, y);
             b.AccessibleName = label;
             b.Click += (s, e) => { DialogResult = result; Close(); };
-            b.TabIndex = i;
+            b.TabIndex = 100 + i;
             Controls.Add(b);
             x -= 10;
             if (i == 0) { AcceptButtonResult = result; FirstButton = b; }
@@ -103,7 +135,8 @@ public sealed class Ask : Form
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
-        FirstButton?.Focus();
+        if (_firstInput != null) { _firstInput.Focus(); if (_firstInput is NumericUpDown nu) nu.Select(0, nu.Text.Length); }
+        else FirstButton?.Focus();
         if (Anim.Enabled)
         {
             Opacity = 0;

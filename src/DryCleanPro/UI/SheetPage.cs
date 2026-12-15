@@ -46,8 +46,9 @@ public class SheetPage : Page
         var next = Theme.Tool("right", null, (s, e) => Step(-1), "Next week"); next.Margin = new Padding(6, 0, 0, 0);
         var weekBox = Theme.Box(_weekPick, 250); weekBox.Margin = new Padding(0, 1, 0, 0);
         _weekPick.AccessibleName = "Choose week";
-        var newWeek = Theme.Primary("+  New week", (s, e) => NewWeek()); newWeek.Height = 40; newWeek.Margin = new Padding(14, -1, 0, 0);
-        left.Controls.AddRange(new Control[] { prev, weekBox, next, newWeek });
+        var newWeek = Theme.Primary("New week", (s, e) => NewWeek()); newWeek.IconName = "plus"; newWeek.IconColor = Color.White; newWeek.Width = 136; newWeek.Height = 40; newWeek.Margin = new Padding(14, -1, 0, 0);
+        var weekArrows = new ButtonGroup(prev, next) { Margin = new Padding(0, 0, 8, 0) };
+        left.Controls.AddRange(new Control[] { weekArrows, weekBox, newWeek });
 
         var right = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, BackColor = Theme.Bg, Padding = new Padding(0, 4, 0, 0), FlowDirection = FlowDirection.LeftToRight };
         _undoBtn = Theme.Tool("undo", null, (s, e) => Undo(), "Undo  (Ctrl+Z)"); _undoBtn.Margin = new Padding(0, 0, 4, 0);
@@ -75,7 +76,8 @@ public class SheetPage : Page
         exportBtn.Margin = new Padding(0, 0, 8, 0);
         _panelBtn = Theme.Tool("panel", "Week", (s, e) => TogglePanel(), "Week details, totals and notes  (Ctrl+.)");
         _panelBtn.Margin = new Padding(0);
-        right.Controls.AddRange(new Control[] { _undoBtn, _redoBtn, historyBtn, printBtn, exportBtn, _panelBtn });
+        var historyGroup = new ButtonGroup(_undoBtn, _redoBtn, historyBtn) { Margin = new Padding(0, 0, 14, 0) };
+        right.Controls.AddRange(new Control[] { historyGroup, printBtn, exportBtn, _panelBtn });
         bar.Controls.Add(left);
         bar.Controls.Add(right);
 
@@ -179,7 +181,7 @@ public class SheetPage : Page
         _weekNotes = new TextBox { Height = 52, Multiline = true, Font = Theme.Body, AccessibleName = "Week notes" };
         var wb = Theme.Box(_weekNotes, W); wb.Margin = new Padding(0, 0, 0, 16);
         f.Controls.Add(wb);
-        var del = Theme.DangerButton("Delete this week", (s, e) => DeleteWeek()); del.Width = W; del.Margin = new Padding(0, 0, 0, 10);
+        var del = Theme.DangerButton("Delete this week", (s, e) => DeleteWeek()); del.IconName = "trash"; del.IconColor = Theme.Danger; del.Width = W; del.Margin = new Padding(0, 0, 0, 10);
         f.Controls.Add(del);
 
         // ---------------- events

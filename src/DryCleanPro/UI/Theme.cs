@@ -8,7 +8,7 @@ namespace DryCleanPro.UI;
 
 /// <summary>
 /// Colours, fonts and the shared controls. One place, so every page gets the same look.
-/// The look: deep indigo sidebar, indigo → violet gradients for anything important, soft white cards on a cool grey page.
+/// The look ("fresh press"): deep teal-navy sidebar, cyan → teal gradients for anything important, soft white cards on a cool grey page.
 /// </summary>
 public static class Theme
 {
@@ -155,6 +155,29 @@ public static class Theme
     /// <summary>Puts a borderless input inside a rounded box that lights up indigo while you type in it.</summary>
     public static InputBox Box(Control input, int width) => new(input, width);
 
+    /// <summary>Draws the grid's check boxes as rounded teal boxes with a tick (instead of the tiny Windows ones).</summary>
+    public static void PaintChecks(DataGridView grid)
+    {
+        grid.CellPainting += (s, e) =>
+        {
+            if (e.RowIndex < 0 || e.ColumnIndex < 0 || grid.Columns[e.ColumnIndex] is not DataGridViewCheckBoxColumn) return;
+            e.PaintBackground(e.CellBounds, true);
+            bool on = e.Value is true;
+            var g = e.Graphics;
+            var st = g.Save();
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var box = new RectangleF(e.CellBounds.X + (e.CellBounds.Width - 20) / 2f, e.CellBounds.Y + (e.CellBounds.Height - 20) / 2f, 20, 20);
+            using (var path = Rounded(box, 6))
+            {
+                if (on) { using var b = Gradient(box, Accent, Accent2, angle: 45f); g.FillPath(b, path); }
+                else { using var b = new SolidBrush(Color.White); g.FillPath(b, path); using var p = new Pen(Color.FromArgb(188, 204, 212), 1.2f); g.DrawPath(p, path); }
+            }
+            if (on) Icons.Draw(g, "check", RectangleF.Inflate(box, -3, -3), Color.White, 2.2f);
+            g.Restore(st);
+            e.Handled = true;
+        };
+    }
+
     public static void StyleGrid(DataGridView g)
     {
         g.BackgroundColor = Card;
@@ -293,8 +316,24 @@ public class FlatButton : Control
         if (Gradient && Enabled)
             Theme.Shadow(g, r, Radius, (int)(14 + 14 * _hot), Theme.AccentBright);
         using var path = Theme.Rounded(r, Radius);
-        if (!Enabled)
-            using (var b = new SolidBrush(Color.FromArgb(232, 234, 242))) g.FillPath(b, path);
+        if (Bare)
+        {
+            // inside a ButtonGroup: no frame of its own, just a soft tint on hover
+            if (Enabled && (_hot > 0 || _down || Focused))
+            {
+                using var hp = Theme.Rounded(RectangleF.Inflate(r, -3, -3), Radius - 3);
+                using var hb = new SolidBrush(Color.FromArgb((int)(255 * Math.Max(_hot, _down || Focused ? 1 : 0)), _down ? Theme.AccentSoft : Theme.AccentLight));
+                g.FillPath(hb, hp);
+            }
+        }
+        else if (!Enabled && Gradient)
+            using (var b = new SolidBrush(Color.FromArgb(214, 228, 233))) g.FillPath(b, path);
+        else if (!Enabled)
+        {
+            // disabled: same shape as normal, lighter content, so it reads as "not now" instead of broken
+            using (var b = new SolidBrush(Color.FromArgb(250, 252, 253))) g.FillPath(b, path);
+            using (var p = new Pen(Theme.GridLine)) g.DrawPath(p, path);
+        }
         else if (Gradient)
         {
             var a = Theme.Mix(Theme.Accent, Color.FromArgb(8, 145, 178), _hot);
@@ -316,10 +355,10 @@ public class FlatButton : Control
         if (Focused && Gradient)
             using (var p = new Pen(Color.FromArgb(160, 255, 255, 255), 1.5f)) g.DrawPath(p, Theme.Rounded(RectangleF.Inflate(r, -2, -2), Radius - 2));
         var tr = Rectangle.Round(r);
-        var fg = Enabled ? (IconColor ?? ForeColor) : Theme.Faint;
+        var fg = Enabled ? (IconColor ?? ForeColor) : Gradient ? Color.White : DisabledInk;
         if (IconName == null && !DropArrow)
         {
-            TextRenderer.DrawText(g, Text, Font, tr, Enabled ? ForeColor : Theme.Muted,
+            TextRenderer.DrawText(g, Text, Font, tr, Enabled ? ForeColor : Gradient ? Color.White : DisabledInk,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             return;
         }
@@ -331,13 +370,16 @@ public class FlatButton : Control
         if (IconName != null) { Icons.Draw(g, IconName, new RectangleF(x, cy - ic / 2f, ic, ic), fg, 1.8f); x += ic + (tw > 0 ? gap : 0); }
         if (tw > 0)
         {
-            TextRenderer.DrawText(g, Text, Font, new Rectangle((int)x - 3, (int)r.Y, tw + 8, (int)r.Height), Enabled ? ForeColor : Theme.Muted,
+            TextRenderer.DrawText(g, Text, Font, new Rectangle((int)x - 3, (int)r.Y, tw + 8, (int)r.Height), Enabled ? ForeColor : Gradient ? Color.White : DisabledInk,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
             x += tw;
         }
         if (DropArrow) Icons.Draw(g, "chevron", new RectangleF(x + gap - 2, cy - chev / 2f, chev, chev), Enabled ? Theme.Mix(ForeColor, Color.White, 0.25f) : Theme.Faint, 2f);
     }
 
+    static readonly Color DisabledInk = Color.FromArgb(160, 178, 188);
+    /// <summary>Drawn without its own frame (used inside a <see cref="ButtonGroup"/>).</summary>
+    public bool Bare { get; set; }
     /// <summary>Optional line icon (see <see cref="Icons"/>) drawn before the text.</summary>
     public string IconName { get; set; }
     public Color? IconColor { get; set; }
@@ -388,9 +430,55 @@ public class StatTile : CardPanel
         _caption.Location = new Point(22, 22);
         _value.Location = new Point(18, 42);
         _sub.Location = new Point(22, 86);
+        _fullCaption = _caption.Text;
+        _caption.AutoSize = false; _caption.AutoEllipsis = true; _caption.Height = 16;
+        _sub.AutoSize = false; _sub.AutoEllipsis = true; _sub.Height = 20;
         Controls.AddRange(new Control[] { _caption, _value, _sub });
         AccentColor = accent;
     }
+    static readonly Font[] ValueFonts = { Theme.Big, new(Theme.FontName, 18f, FontStyle.Bold), new(Theme.FontName, 15f, FontStyle.Bold), new(Theme.FontName, 13f, FontStyle.Bold) };
+    readonly string _fullCaption;
+    /// <summary>Caption used when the tile is too narrow for the full one (e.g. on a 1366 px laptop).</summary>
+    public string ShortCaption { get; set; }
+    protected override void OnResize(EventArgs e) { base.OnResize(e); FitText(); }
+    /// <summary>Keeps everything inside the tile: a shorter caption and a smaller figure when space is tight.</summary>
+    void FitText()
+    {
+        if (_caption == null) return;
+        _sub.Width = Math.Max(20, Width - 40);
+        int step = NeededStep();
+        bool shortCap = NeedsShort();
+        if (_row != null)
+        {
+            // tiles in one row share a figure size and a caption style, so they line up
+            step = _row.Max(t => t.NeededStep());
+            shortCap = _row.Any(t => t.NeedsShort());
+            foreach (var t in _row) if (t != this) { t.SetStep(step); t.SetCaption(shortCap); }
+        }
+        SetStep(step);
+        SetCaption(shortCap);
+    }
+    int CaptionRoom => Width - 22 - (IconName != null ? 66 : 44);
+    bool NeedsShort() => ShortCaption != null && TextRenderer.MeasureText(_fullCaption, Theme.Caption).Width > CaptionRoom;
+    void SetCaption(bool shortCap)
+    {
+        _caption.Text = shortCap && ShortCaption != null ? ShortCaption.ToUpperInvariant() : _fullCaption;
+        _caption.Width = Math.Max(20, CaptionRoom);
+    }
+    int NeededStep()
+    {
+        int room = Width - 38;
+        for (int i = 0; i < ValueFonts.Length; i++) if (TextRenderer.MeasureText(_target ?? "", ValueFonts[i]).Width <= room) return i;
+        return ValueFonts.Length - 1;
+    }
+    void SetStep(int i)
+    {
+        var font = ValueFonts[i];
+        if (_value.Font != font) { _value.Font = font; _value.Top = 42 + (int)((Theme.Big.Height - font.Height) * 0.6f); }
+    }
+    StatTile[] _row;
+    /// <summary>Makes the tiles of one row always use the same figure size.</summary>
+    public static void SameSize(params StatTile[] tiles) { foreach (var t in tiles) t._row = tiles; }
     public Color AccentColor { get; set; }
     /// <summary>Optional line icon (see Icons) shown top right.</summary>
     public string IconName { get; set; }
@@ -401,6 +489,7 @@ public class StatTile : CardPanel
         {
             var old = _value.Text;
             _target = value;
+            FitText();
             var mNew = Number.Match(value ?? "");
             var mOld = Number.Match(old ?? "");
             if (!mNew.Success || !decimal.TryParse(mNew.Value.Replace(",", ""), NumberStyles.Number, CultureInfo.InvariantCulture, out var to))
@@ -480,6 +569,13 @@ public class InputBox : Panel
         input.Leave += (s, e) => Glow(false);
     }
     public Control Input => _input;
+    string _icon;
+    /// <summary>A line icon at the left of the box (e.g. "search"); the text moves right to make room.</summary>
+    public string IconName
+    {
+        get => _icon;
+        set { if (_icon == null && value != null) { _input.Left += 24; _input.Width -= 24; } _icon = value; Invalidate(); }
+    }
     void Glow(bool on) { float from = _focus; Anim.Run(this, 140, p => { _focus = from + ((on ? 1 : 0) - from) * p; if (!IsDisposed) Invalidate(); }); }
     protected override void OnClick(EventArgs e) { _input.Focus(); base.OnClick(e); }
     protected override void OnPaintBackground(PaintEventArgs e)
@@ -494,6 +590,7 @@ public class InputBox : Panel
         using var path = Theme.Rounded(r, 9);
         using (var b = new SolidBrush(Color.White)) g.FillPath(b, path);
         using (var p = new Pen(Theme.Mix(Theme.Border, Theme.Accent, _focus), 1f)) g.DrawPath(p, path);
+        if (_icon != null) Icons.Draw(g, _icon, new RectangleF(11, (Height - 18) / 2f, 18, 18), Theme.Mix(Theme.Muted, Theme.Accent, _focus), 1.8f);
     }
 }
 
@@ -547,7 +644,233 @@ public class EmptyState : Control
         Icons.Draw(g, _icon, RectangleF.Inflate(circle, -20, -20), Theme.Accent, 2f);
         var tr = new Rectangle(0, (int)(cy + 48), Width, 28);
         TextRenderer.DrawText(g, _title, TitleFont, tr, Theme.Text, TextFormatFlags.HorizontalCenter);
-        var br = new Rectangle(Width / 2 - 260, (int)(cy + 80), 520, 50);
+        int tw = Math.Min(520, Width - 40);
+        var br = new Rectangle((Width - tw) / 2, (int)(cy + 80), tw, 66);
         TextRenderer.DrawText(g, _text, Theme.Body, br, Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak);
+    }
+}
+
+
+/// <summary>
+/// Several buttons joined in one rounded frame with thin dividers (like undo | redo | history).
+/// Labels can sit in it too (page number, zoom %).
+/// </summary>
+public class ButtonGroup : Panel
+{
+    public ButtonGroup(params Control[] items)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.White;
+        Height = 38;
+        Margin = new Padding(0, 0, 8, 0);
+        int x = 1;
+        foreach (var c in items)
+        {
+            if (c is FlatButton b) { b.Bare = true; b.Radius = 9; b.Margin = new Padding(0); }
+            if (c is Label l) { l.BackColor = Color.White; l.AutoSize = false; l.TextAlign = ContentAlignment.MiddleCenter; }
+            c.Location = new Point(x, 1);
+            c.Height = Height - 2;
+            Controls.Add(c);
+            x += c.Width + 1;
+        }
+        Width = x;
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Parent?.BackColor ?? Theme.Bg);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        using var path = Theme.Rounded(r, 10);
+        using (var b = new SolidBrush(Color.White)) g.FillPath(b, path);
+        g.SmoothingMode = SmoothingMode.None;
+        using (var p = new Pen(Theme.GridLine))
+            for (int i = 0; i < Controls.Count - 1; i++) { int dx = Controls[i].Right; g.DrawLine(p, dx, 8, dx, Height - 9); }
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var p = new Pen(Theme.Border)) g.DrawPath(p, path);
+    }
+}
+
+/// <summary>An on/off switch with a sliding knob.</summary>
+public class Toggle : Control
+{
+    bool _on;
+    float _t;
+    public event EventHandler CheckedChanged;
+    public Toggle()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        Size = new Size(44, 24);
+        Cursor = Cursors.Hand;
+        TabStop = true;
+    }
+    public bool Checked
+    {
+        get => _on;
+        set
+        {
+            if (_on == value) return;
+            _on = value;
+            float from = _t;
+            Anim.Run(this, 160, p => { _t = from + ((_on ? 1 : 0) - from) * p; if (!IsDisposed) Invalidate(); });
+            CheckedChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+    protected override void OnClick(EventArgs e) { Focus(); Checked = !Checked; base.OnClick(e); }
+    protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Space) { Checked = !Checked; e.Handled = true; } base.OnKeyDown(e); }
+    protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+    protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Parent?.BackColor ?? Color.White);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var track = new RectangleF(2, 2, Width - 4, Height - 4);
+        if (Focused)
+            using (var ring = Theme.Rounded(RectangleF.Inflate(track, 1.5f, 1.5f), track.Height / 2 + 1.5f))
+            using (var p = new Pen(Color.FromArgb(90, Theme.AccentBright), 2.5f)) g.DrawPath(p, ring);
+        using (var path = Theme.Rounded(track, track.Height / 2))
+        using (var b = new SolidBrush(Theme.Mix(Color.FromArgb(203, 215, 222), Theme.Accent, _t))) g.FillPath(b, path);
+        float d = track.Height - 4, x = track.X + 2 + _t * (track.Width - d - 4);
+        using (var sh = new SolidBrush(Color.FromArgb(40, 0, 0, 0))) g.FillEllipse(sh, x, track.Y + 3, d, d);
+        using (var k = new SolidBrush(Color.White)) g.FillEllipse(k, x, track.Y + 2, d, d);
+    }
+}
+
+/// <summary>A soft tinted note with an icon: tips, warnings.</summary>
+public class Callout : Control
+{
+    readonly string _icon;
+    readonly Color _tone;
+    public Callout(string icon, string text, Color tone, int width)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        _icon = icon; _tone = tone; Text = text; Width = width; Font = Theme.Small;
+        Height = TextRenderer.MeasureText(text, Font, new Size(width - 52, 0), TextFormatFlags.WordBreak).Height + 22;
+        AccessibleName = text;
+    }
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        if (Dock == DockStyle.Fill || Dock == DockStyle.None)
+        {
+            int h = TextRenderer.MeasureText(Text, Font, new Size(Math.Max(60, Width - 52), 0), TextFormatFlags.WordBreak).Height + 22;
+            if (Dock == DockStyle.None) Height = h;
+            else if (Parent != null && Parent.Height != h + Parent.Padding.Vertical) Parent.Height = h + Parent.Padding.Vertical;
+        }
+        Invalidate();
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Parent?.BackColor ?? Color.White);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        using (var path = Theme.Rounded(r, 9))
+        {
+            using (var b = new SolidBrush(Theme.Mix(Color.White, _tone, 0.07f))) g.FillPath(b, path);
+            using (var p = new Pen(Theme.Mix(Color.White, _tone, 0.25f))) g.DrawPath(p, path);
+        }
+        Icons.Draw(g, _icon, new RectangleF(12, 11, 18, 18), _tone, 1.8f);
+        TextRenderer.DrawText(g, Text, Font, new Rectangle(40, 11, Width - 52, Height - 18), Theme.Mix(_tone, Theme.Text, 0.35f), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+    }
+}
+
+/// <summary>Keyboard hints as little key caps: [Enter] Print  [Esc] Close.</summary>
+public class KeyHints : Control
+{
+    readonly (string key, string what)[] _items;
+    public KeyHints(int width, params (string key, string what)[] items)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        _items = items; Width = width; Font = Theme.Small;
+        Height = Layout(null);
+        AccessibleName = string.Join(", ", items.Select(i => i.key + " " + i.what));
+    }
+    int Layout(Graphics g)
+    {
+        int x = 0, y = 0;
+        foreach (var (key, what) in _items)
+        {
+            int kw = TextRenderer.MeasureText(key, Theme.Caption).Width + 8, ww = TextRenderer.MeasureText(what, Font).Width;
+            if (x > 0 && x + kw + ww + 6 > Width) { x = 0; y += 28; }
+            if (g != null)
+            {
+                var chip = new RectangleF(x + 0.5f, y + 2.5f, kw, 20);
+                using (var path = Theme.Rounded(chip, 5))
+                {
+                    using (var b = new SolidBrush(Theme.HeaderBg)) g.FillPath(b, path);
+                    using (var p = new Pen(Theme.Border)) g.DrawPath(p, path);
+                    using (var p = new Pen(Theme.Border, 2)) g.DrawLine(p, chip.X + 4, chip.Bottom, chip.Right - 4, chip.Bottom);
+                }
+                TextRenderer.DrawText(g, key, Theme.Caption, Rectangle.Round(chip), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, what, Font, new Point(x + kw + 5, y + 5), Theme.Muted, TextFormatFlags.NoPrefix);
+            }
+            x += kw + ww + 16;
+        }
+        return y + 26;
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.Clear(Parent?.BackColor ?? Color.White);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        Layout(e.Graphics);
+    }
+}
+
+/// <summary>
+/// Keeps a Fill grid's text from being cut off ("₪ 4,18…"): every column gets at least the width of its header and its
+/// widest cell, spare room is shared out by FillWeight. When even that is too wide, the columns named in dropOrder are
+/// hidden one by one (least important first), and only then does the grid scroll sideways.
+/// Call Refresh() after the rows change; resizing only re-runs the cheap part.
+/// </summary>
+public sealed class ColumnFitter
+{
+    readonly DataGridView _g;
+    readonly string[] _drop;
+    readonly Dictionary<DataGridViewColumn, int> _need = new();
+    bool _busy;
+    public ColumnFitter(DataGridView g, params string[] dropOrder)
+    {
+        _g = g; _drop = dropOrder;
+        g.Resize += (s, e) => Apply();
+    }
+    public void Refresh()
+    {
+        _need.Clear();
+        foreach (DataGridViewColumn c in _g.Columns)
+        {
+            int w = TextRenderer.MeasureText(c.HeaderText, Theme.Caption).Width + 22;
+            int n = 0;
+            foreach (DataGridViewRow r in _g.Rows)
+            {
+                if (r.IsNewRow || n++ > 400) break;
+                var cell = r.Cells[c.Index];
+                var text = cell.FormattedValue?.ToString();
+                if (string.IsNullOrEmpty(text) || cell is DataGridViewCheckBoxCell) continue;
+                w = Math.Max(w, TextRenderer.MeasureText(text, cell.InheritedStyle.Font ?? Theme.Body).Width + 22);
+            }
+            _need[c] = w;
+        }
+        Apply();
+    }
+    void Apply()
+    {
+        if (_busy || _need.Count == 0 || _g.ClientSize.Width <= 0) return;
+        _busy = true;
+        try
+        {
+            int room = _g.ClientSize.Width - (_g.RowHeadersVisible ? _g.RowHeadersWidth : 0) - SystemInformation.VerticalScrollBarWidth - 2;
+            foreach (var name in _drop) if (_g.Columns[name] is { } c) c.Visible = true;
+            int total = _g.Columns.Cast<DataGridViewColumn>().Where(c => c.Visible).Sum(c => _need.GetValueOrDefault(c, 40));
+            foreach (var name in _drop)
+            {
+                if (total <= room) break;
+                if (_g.Columns[name] is { Visible: true } c) { c.Visible = false; total -= _need.GetValueOrDefault(c, 40); }
+            }
+            foreach (DataGridViewColumn c in _g.Columns) c.MinimumWidth = Math.Max(20, _need.GetValueOrDefault(c, 40));
+        }
+        finally { _busy = false; }
     }
 }

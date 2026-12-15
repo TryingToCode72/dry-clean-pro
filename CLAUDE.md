@@ -21,6 +21,10 @@ Batch 1 (commanded 2026-12-15), all done in the "Batch upgrade 1" commit:
 7. [x] The week summary prints on the אחראי tag of every tag print (Raf asked for it on that tag). Never shows Our cut.
 8. [x] Self-scored 9/10 after testing on a fresh install.
 
+Polish pass (Raf asked 2026-12-15, "polish them and everything again"), done in the "UI polish pass" commit:
+- [x] Print screen top bar (pager, zoom group, copies stepper), Settings rebuilt as sections with a saved/unsaved status,
+  clearer disabled buttons (undo/redo), icons on every main button, laptop size (1366 px) checked on every page.
+
 Next batch: (empty, add Raf's requests here)
 
 ## Decisions and gotchas
@@ -31,6 +35,9 @@ Next batch: (empty, add Raf's requests here)
 - Phone numbers starting with 0 are written to Excel as text (else Excel drops the 0).
 - Import replaces a blank week with the same date (a new install starts with one); weeks with orders are never overwritten.
 - linux-preview/preview.html still shows the older layout (before batch 1).
+- Shared UI pieces in UI/Theme.cs: ButtonGroup (joined buttons), Toggle (switch), Callout (tinted note), KeyHints (key caps),
+  Theme.PaintChecks (teal grid checkboxes), ColumnFitter (grid columns never cut off; drops low-priority columns on narrow screens),
+  StatTile.SameSize (tiles in a row share figure size and short captions). Ask.Fields = themed dialog with inputs; use it, not a plain Form.
 
 ## Build and test
 - Build: `dotnet build`, tests: `dotnet test` (DryClean.Core logic + xunit).

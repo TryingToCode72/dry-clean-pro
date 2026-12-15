@@ -11,10 +11,6 @@ public class PricesPage : Page
 
     public PricesPage()
     {
-        var info = Theme.Label("Each item is a column on the weekly sheet. The Hebrew names are printed on the tags (singular for 1, plural for 2+). " +
-                               "\"Main column\" items are the five columns of your Excel sheet; the others count as Other Services in the books.", Theme.Small, Theme.Muted);
-        info.Dock = DockStyle.Top; info.AutoSize = false; info.Height = 40;
-
         var card = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(6, 8, 7, 14) };
         _grid = new DataGridView { Dock = DockStyle.Fill };
         Theme.StyleGrid(_grid);
@@ -27,8 +23,8 @@ public class PricesPage : Page
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Name", HeaderText = "COLUMN NAME", FillWeight = 20 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "He1", HeaderText = "HEBREW (1)", FillWeight = 16 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "He2", HeaderText = "HEBREW (2+)", FillWeight = 16 });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Credit", HeaderText = "CREDIT PRICE", FillWeight = 13 });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Cash", HeaderText = "CASH PRICE", FillWeight = 13 });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Credit", HeaderText = "CREDIT PRICE  ₪", FillWeight = 13 });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Cash", HeaderText = "CASH PRICE  ₪", FillWeight = 13 });
         _grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Main", HeaderText = "MAIN COLUMN", FillWeight = 11 });
         _grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Show", HeaderText = "SHOW", FillWeight = 9 });
         _grid.Columns["He1"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
@@ -38,18 +34,29 @@ public class PricesPage : Page
         _grid.DefaultValuesNeeded += (s, e) => { e.Row.Cells["Main"].Value = false; e.Row.Cells["Show"].Value = true; };
         card.Controls.Add(_grid);
 
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 56, BackColor = Theme.Bg, Padding = new Padding(0, 12, 0, 0) };
-        bar.Controls.Add(Theme.Primary("Save price list", (s, e) => Save()));
-        bar.Controls.Add(Theme.Secondary("Move up", (s, e) => MoveSelected(-1)));
-        bar.Controls.Add(Theme.Secondary("Move down", (s, e) => MoveSelected(1)));
-        bar.Controls.Add(Theme.Secondary("Undo changes", (s, e) => OnShown()));
-        var note = Theme.Label("Prices only change new calculations. A price you typed by hand on a sheet stays as typed.", Theme.Small, Theme.Muted);
-        note.Margin = new Padding(12, 10, 0, 0);
-        bar.Controls.Add(note);
+        Theme.PaintChecks(_grid);
+        var foot = new Panel { Dock = DockStyle.Bottom, Height = 74, BackColor = Color.White, Padding = new Padding(14, 12, 14, 4) };
+        var tip = new Callout("info", "Each item is a column on the weekly sheet. The Hebrew words print on the tags (first for 1, second for 2 or more). " +
+            "Main columns are the five columns of your Excel sheet; the rest count as other services in the books. New prices only change new calculations: " +
+            "a price typed by hand on a sheet stays as typed.", Theme.Accent, 600) { Dock = DockStyle.Fill };
+        foot.Controls.Add(tip);
+        card.Controls.Add(foot);
+
+        // toolbar: order and undo on the left, Save on the right
+        var bar = new Panel { Dock = DockStyle.Top, Height = 56, BackColor = Theme.Bg };
+        var left = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false, BackColor = Theme.Bg, Padding = new Padding(0, 4, 0, 0) };
+        var up = Theme.Tool("up", null, (s, e) => MoveSelected(-1), "Move the selected item up (its column moves left on the sheet)");
+        var down = Theme.Tool("down", null, (s, e) => MoveSelected(1), "Move the selected item down (its column moves right on the sheet)");
+        var order = new ButtonGroup(up, down) { Margin = new Padding(0, 0, 10, 0) };
+        var undo = Theme.Tool("restore", "Undo changes", (s, e) => OnShown(), "Go back to the saved price list");
+        left.Controls.Add(order); left.Controls.Add(undo);
+        var save = Theme.Primary("Save price list", (s, e) => Save());
+        save.IconName = "check"; save.IconColor = Color.White; save.Width = 176; save.Height = 40;
+        bar.Controls.Add(left); bar.Controls.Add(save);
+        bar.Resize += (s, e) => save.Location = new Point(bar.Width - save.Width - 2, 3);
 
         Controls.Add(card);
         Controls.Add(bar);
-        Controls.Add(info);
     }
 
     public override void OnShown()

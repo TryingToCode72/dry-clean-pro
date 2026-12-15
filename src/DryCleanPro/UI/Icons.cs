@@ -136,6 +136,46 @@ public static class Icons
             case "menu":
                 g.DrawLine(pen, 5, 7, 19, 7); g.DrawLine(pen, 5, 12, 19, 12); g.DrawLine(pen, 5, 17, 19, 17);
                 break;
+            case "minus":
+                g.DrawLine(pen, 6, 12, 18, 12);
+                break;
+            case "folder":
+                g.DrawLines(pen, new[] { new PointF(3.5f, 18), new PointF(3.5f, 6.5f), new PointF(9, 6.5f), new PointF(11, 9), new PointF(20.5f, 9), new PointF(20.5f, 18), new PointF(3.5f, 18) });
+                break;
+            case "database":
+                g.DrawEllipse(pen, 5, 3.5f, 14, 5);
+                g.DrawLine(pen, 5, 6, 5, 18); g.DrawLine(pen, 19, 6, 19, 18);
+                g.DrawArc(pen, 5, 9.5f, 14, 5, 0, 180);
+                g.DrawArc(pen, 5, 15.5f, 14, 5, 0, 180);
+                break;
+            case "save":     // arrow into a tray: keep a copy
+                g.DrawLines(pen, new[] { new PointF(4, 14), new PointF(4, 19.5f), new PointF(20, 19.5f), new PointF(20, 14) });
+                g.DrawLine(pen, 12, 4, 12, 14.5f);
+                g.DrawLines(pen, new[] { new PointF(8, 10.5f), new PointF(12, 14.5f), new PointF(16, 10.5f) });
+                break;
+            case "restore":  // circular arrow
+                g.DrawArc(pen, 4.5f, 4.5f, 15, 15, 200, 290);
+                g.DrawLines(pen, new[] { new PointF(4, 5.5f), new PointF(4.6f, 10.2f), new PointF(9.2f, 9.4f) });
+                break;
+            case "file":
+                g.DrawLines(pen, new[] { new PointF(14, 3.5f), new PointF(6, 3.5f), new PointF(6, 20.5f), new PointF(18, 20.5f), new PointF(18, 7.5f), new PointF(14, 3.5f), new PointF(14, 7.5f), new PointF(18, 7.5f) });
+                g.DrawLine(pen, 9, 12, 15, 12); g.DrawLine(pen, 9, 16, 15, 16);
+                break;
+            case "alert":
+                g.DrawLines(pen, new[] { new PointF(12, 3.5f), new PointF(21, 19.5f), new PointF(3, 19.5f), new PointF(12, 3.5f) });
+                g.DrawLine(pen, 12, 9.5f, 12, 13.5f);
+                g.FillEllipse(fill, 10.9f, 15.6f, 2.2f, 2.2f);
+                break;
+            case "info":
+                g.DrawEllipse(pen, 3.5f, 3.5f, 17, 17);
+                g.DrawLine(pen, 12, 11, 12, 16.5f);
+                g.FillEllipse(fill, 10.9f, 6.9f, 2.2f, 2.2f);
+                break;
+            case "keyboard":
+                using (var p = Theme.Rounded(new RectangleF(2.5f, 6, 19, 12.5f), 2.5f)) g.DrawPath(pen, p);
+                g.DrawLine(pen, 8, 15, 16, 15);
+                foreach (var kx in new[] { 6.5f, 10, 13.5f, 17 }) g.FillEllipse(fill, kx - 0.9f, 9.6f, 1.8f, 1.8f);
+                break;
         }
         g.Restore(state);
     }

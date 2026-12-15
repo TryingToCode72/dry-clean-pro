@@ -17,7 +17,11 @@ public sealed class PreviewForm : Form
     readonly PageView _view;
     readonly Label _pageLabel;
     readonly ComboBox _printer;
-    readonly NumericUpDown _copies;
+    readonly Label _copiesLabel, _zoomLabel;
+    readonly SummaryBox _summary;
+    int _copies = 1;
+    /// <summary>Pages are drawn at 110 dpi; 100% means real paper size on a 96 dpi screen.</summary>
+    const float ScreenScale = 96f / 110f;
     readonly FlatButton _print;
     static readonly Font TitleFont = new(Theme.FontName, 15f, FontStyle.Bold);
 
@@ -38,15 +42,16 @@ public sealed class PreviewForm : Form
 
         _pages = RenderPages(doc, 110f);
 
-        // ---------- right column: what, where, how many, print
-        var side = new Panel { Dock = DockStyle.Right, Width = 300, BackColor = Color.White, Padding = new Padding(24, 22, 24, 20) };
+        string pagesText = _pages.Count == 1 ? "1 page" : $"{_pages.Count} pages";
+
+        // ---------- right column: where, how many, what it comes to, print
+        var side = new Panel { Dock = DockStyle.Right, Width = 330, BackColor = Color.White, Padding = new Padding(28, 26, 28, 20) };
         side.Paint += (s, e) => { using var p = new Pen(Theme.Border); e.Graphics.DrawLine(p, 0, 0, 0, side.Height); };
         var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Color.White };
         side.Controls.Add(flow);
-        flow.Controls.Add(new Label { Text = title, Font = TitleFont, ForeColor = Theme.Text, AutoSize = true, MaximumSize = new Size(250, 0), Margin = new Padding(0, 0, 0, 2) });
-        flow.Controls.Add(new Label { Text = $"{_pages.Count} {(_pages.Count == 1 ? "page" : "pages")}  ·  {PaperName(doc)}", ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(0, 0, 0, 22) });
+        const int SW = 274;
 
-        flow.Controls.Add(Theme.FieldLabel("Printer"));
+        flow.Controls.Add(new Label { Text = "PRINT TO", Font = Theme.Caption, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(0, 0, 0, 6) });
         _printer = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Font = Theme.Body };
         var installed = PrinterSettings.InstalledPrinters.Cast<string>().ToList();
         foreach (var p in installed) _printer.Items.Add(p);
@@ -54,46 +59,75 @@ public sealed class PreviewForm : Form
         string def = null;
         try { def = new PrinterSettings().PrinterName; } catch { }
         if (installed.Count > 0) _printer.SelectedItem = installed.Contains(saved) ? saved : installed.Contains(def) ? def : installed[0];
-        var pb = Theme.Box(_printer, 252); pb.Margin = new Padding(0, 0, 0, 12);
+        var pb = Theme.Box(_printer, SW); pb.Margin = new Padding(0, 0, 0, 20);
         flow.Controls.Add(pb);
 
-        flow.Controls.Add(Theme.FieldLabel("Copies"));
-        _copies = new NumericUpDown { Minimum = 1, Maximum = 20, Value = 1, Font = Theme.Body };
-        var cb = Theme.Box(_copies, 96); cb.Margin = new Padding(0, 0, 0, 24);
-        flow.Controls.Add(cb);
+        flow.Controls.Add(new Label { Text = "COPIES", Font = Theme.Caption, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(0, 0, 0, 6) });
+        _copiesLabel = new Label { Width = 60, Font = Theme.BodyBold, ForeColor = Theme.Text, AccessibleName = "Copies" };
+        var less = Theme.Tool("minus", null, (s, e) => SetCopies(_copies - 1), "One copy less");
+        var more = Theme.Tool("plus", null, (s, e) => SetCopies(_copies + 1), "One copy more");
+        var stepper = new ButtonGroup(less, _copiesLabel, more) { Margin = new Padding(0, 0, 0, 22) };
+        flow.Controls.Add(stepper);
+
+        _summary = new SummaryBox { Width = SW, Margin = new Padding(0, 0, 0, 18) };
+        flow.Controls.Add(_summary);
 
         _print = Theme.Primary("Print", (s, e) => DoPrint());
-        _print.IconName = "print"; _print.IconColor = Color.White; _print.Width = 252; _print.Height = 46; _print.Margin = new Padding(0, 0, 0, 10);
+        _print.IconName = "print"; _print.IconColor = Color.White; _print.Width = SW; _print.Height = 48; _print.Margin = new Padding(0, 0, 0, 10);
         flow.Controls.Add(_print);
-        var close = Theme.Secondary("Close", (s, e) => Close()); close.Width = 252; close.Margin = new Padding(0);
+        var close = Theme.Secondary("Close", (s, e) => Close()); close.Width = SW; close.Margin = new Padding(0);
         flow.Controls.Add(close);
         if (installed.Count == 0)
         {
             _print.Enabled = false; _printer.Items.Add("No printer found"); _printer.SelectedIndex = 0; _printer.Enabled = false;
-            flow.Controls.Add(new Label
-            {
-                Text = "No printer is installed on this computer. Add one in Windows Settings (or turn on \"Microsoft Print to PDF\"), then open this again.",
-                ForeColor = Theme.Warning, AutoSize = true, MaximumSize = new Size(252, 0), Margin = new Padding(0, 14, 0, 0),
-            });
+            flow.Controls.Add(new Callout("alert", "No printer is installed on this PC. Add one in Windows Settings (or turn on \"Microsoft Print to PDF\"), then open this again. You can still check the pages here.",
+                Theme.Warning, SW) { Margin = new Padding(0, 16, 0, 0) });
         }
-        flow.Controls.Add(new Label { Text = "Enter prints · Esc closes · ← → change page", ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(0, 18, 0, 0) });
+        var keys = new KeyHints(SW, ("Enter", "print"), ("Esc", "close"), ("← →", "pages"), ("Ctrl+wheel", "zoom")) { Dock = DockStyle.Bottom };
+        side.Controls.Add(keys);
 
-        // ---------- top bar over the pages: page arrows and zoom
-        var top = new Panel { Dock = DockStyle.Top, Height = 58, BackColor = Theme.Bg, Padding = new Padding(20, 10, 20, 0) };
-        var prev = Theme.Tool("left", null, (s, e) => _view.Page--, "Previous page"); prev.Location = new Point(20, 10);
-        _pageLabel = new Label { AutoSize = false, Width = 120, Height = 38, Location = new Point(66, 10), TextAlign = ContentAlignment.MiddleCenter, Font = Theme.BodyBold, ForeColor = Theme.Text };
-        var next = Theme.Tool("right", null, (s, e) => _view.Page++, "Next page"); next.Location = new Point(190, 10);
-        var zout = Theme.Tool("zoomout", null, (s, e) => _view.Zoom /= 1.25f, "Zoom out"); zout.Location = new Point(262, 10);
-        var fit = Theme.Tool(null, "Fit", (s, e) => _view.Zoom = 0); fit.Width = 64; fit.Location = new Point(306, 10);
-        var zin = Theme.Tool("zoomin", null, (s, e) => _view.Zoom = (_view.Zoom == 0 ? _view.FitZoom : _view.Zoom) * 1.25f, "Zoom in"); zin.Location = new Point(374, 10);
-        top.Controls.AddRange(new Control[] { prev, _pageLabel, next, zout, fit, zin });
+        // ---------- top bar: what this is on the left, page arrows in the middle, zoom on the right
+        var top = new Panel { Dock = DockStyle.Top, Height = 66, BackColor = Color.White };
+        top.Paint += (s, e) =>
+        {
+            var g = e.Graphics;
+            using (var p = new Pen(Theme.Border)) g.DrawLine(p, 0, top.Height - 1, top.Width, top.Height - 1);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var c = new RectangleF(22, 15, 36, 36);
+            using (var b = Theme.Gradient(c, Theme.AccentLight, Theme.AccentSoft, angle: 45f)) g.FillEllipse(b, c);
+            Icons.Draw(g, "print", RectangleF.Inflate(c, -9, -9), Theme.Accent, 1.8f);
+            TextRenderer.DrawText(g, title, TitleFont, new Point(68, 12), Theme.Text, TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, $"{pagesText}  ·  {PaperName(doc)}", Theme.Small, new Point(70, 38), Theme.Muted, TextFormatFlags.NoPrefix);
+        };
+        var prev = Theme.Tool("left", null, (s, e) => _view.Page--, "Previous page");
+        _pageLabel = new Label { Width = 130, Font = Theme.BodyBold, ForeColor = Theme.Text };
+        var next = Theme.Tool("right", null, (s, e) => _view.Page++, "Next page");
+        var pager = new ButtonGroup(prev, _pageLabel, next);
+        var zout = Theme.Tool("zoomout", null, (s, e) => _view.Zoom = _view.CurrentScale / 1.25f, "Zoom out");
+        _zoomLabel = new Label { Width = 70, Font = Theme.BodyBold, ForeColor = Theme.Text, AccessibleName = "Zoom" };
+        var zin = Theme.Tool("zoomin", null, (s, e) => _view.Zoom = _view.CurrentScale * 1.25f, "Zoom in");
+        var zoom = new ButtonGroup(zout, _zoomLabel, zin);
+        var fit = Theme.Tool(null, "Fit page", (s, e) => _view.Zoom = 0); fit.Width = 92; fit.Height = 38;
+        top.Controls.AddRange(new Control[] { pager, zoom, fit });
+        void PlaceTop()
+        {
+            pager.Location = new Point((top.Width - pager.Width) / 2, 14);
+            fit.Location = new Point(top.Width - 22 - fit.Width, 14);
+            zoom.Location = new Point(fit.Left - 10 - zoom.Width, 14);
+            if (pager.Right > zoom.Left - 10) pager.Location = new Point(zoom.Left - 16 - pager.Width, 14);
+        }
+        top.Resize += (s, e) => PlaceTop();
 
         _view = new PageView(_pages) { Dock = DockStyle.Fill };
-        _view.PageChanged += () => _pageLabel.Text = _pages.Count == 0 ? "No pages" : $"Page {_view.Page + 1} of {_pages.Count}";
+        _view.PageChanged += () => { _pageLabel.Text = _pages.Count == 0 ? "No pages" : $"Page {_view.Page + 1} of {_pages.Count}"; prev.Enabled = _view.Page > 0; next.Enabled = _view.Page < _pages.Count - 1; };
+        _view.ZoomChanged += () => _zoomLabel.Text = $"{Math.Round(_view.CurrentScale * 100 / ScreenScale)}%";
         Controls.Add(_view);
         Controls.Add(top);
         Controls.Add(side);
         _pageLabel.Text = _pages.Count == 0 ? "No pages" : $"Page 1 of {_pages.Count}";
+        prev.Enabled = false; next.Enabled = _pages.Count > 1;
+        SetCopies(1);
+        Shown += (s, e) => { PlaceTop(); if (_print.Enabled) _print.Focus(); else close.Focus(); _zoomLabel.Text = $"{Math.Round(_view.CurrentScale * 100 / ScreenScale)}%"; };
         Shown += (s, e) => { if (_print.Enabled) _print.Focus(); };
     }
 
@@ -110,6 +144,15 @@ public sealed class PreviewForm : Form
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
+    void SetCopies(int n)
+    {
+        _copies = Math.Clamp(n, 1, 20);
+        _copiesLabel.Text = _copies.ToString();
+        int sheets = _pages.Count * _copies;
+        _summary.Set(("Pages", _pages.Count.ToString()), ("Copies", _copies.ToString()), ("Total pages", sheets.ToString()));
+        _print.Text = sheets == 1 ? "Print 1 page" : $"Print {sheets} pages";
+    }
+
     void DoPrint()
     {
         if (_printer.SelectedItem is not string name) return;
@@ -117,7 +160,7 @@ public sealed class PreviewForm : Form
         {
             var keep = _doc.DefaultPageSettings.PaperSize;
             _doc.PrinterSettings.PrinterName = name;
-            _doc.PrinterSettings.Copies = (short)_copies.Value;
+            _doc.PrinterSettings.Copies = (short)_copies;
             if (keep != null && keep.Kind == PaperKind.Custom) _doc.DefaultPageSettings.PaperSize = keep;
             _doc.PrintController = new StandardPrintController();
             _doc.Print();
@@ -176,18 +219,51 @@ public sealed class PreviewForm : Form
         base.Dispose(disposing);
     }
 
+    /// <summary>A soft grey box of label / value lines (what the print comes to).</summary>
+    sealed class SummaryBox : Control
+    {
+        (string label, string value)[] _rows = Array.Empty<(string, string)>();
+        public SummaryBox()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        }
+        public void Set(params (string label, string value)[] rows)
+        {
+            _rows = rows; Height = 16 + rows.Length * 28; Invalidate();
+            AccessibleName = string.Join(", ", rows.Select(r => r.label + " " + r.value));
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Color.White);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var path = Theme.Rounded(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 10))
+            using (var b = new SolidBrush(Theme.HeaderBg))
+            using (var p = new Pen(Theme.GridLine)) { g.FillPath(b, path); g.DrawPath(p, path); }
+            for (int i = 0; i < _rows.Length; i++)
+            {
+                var r = new Rectangle(16, 8 + i * 28, Width - 32, 28);
+                bool last = i == _rows.Length - 1;
+                if (last && i > 0) using (var p = new Pen(Theme.Border)) g.DrawLine(p, 16, r.Top, Width - 16, r.Top);
+                TextRenderer.DrawText(g, _rows[i].label, last ? Theme.BodyBold : Theme.Body, r, last ? Theme.Text : Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+                TextRenderer.DrawText(g, _rows[i].value, Theme.BodyBold, r, Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+            }
+        }
+    }
+
     /// <summary>One page as paper with a soft shadow, fitted or zoomed; scrolls when larger than the window.</summary>
     sealed class PageView : Panel
     {
         readonly List<Bitmap> _pages;
         int _page;
         float _zoom; // 0 = fit
-        public event Action PageChanged;
+        public event Action PageChanged, ZoomChanged;
+        public float CurrentScale => Scale;
         public PageView(List<Bitmap> pages)
         {
             _pages = pages;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            BackColor = Theme.Bg;
+            BackColor = Color.FromArgb(234, 240, 244);
             AutoScroll = true;
         }
         public int Page
@@ -209,7 +285,7 @@ public sealed class PreviewForm : Form
                 return Math.Min((ClientSize.Width - 60f) / b.Width, (ClientSize.Height - 50f) / b.Height);
             }
         }
-        public float Zoom { get => _zoom; set { _zoom = value <= 0 ? 0 : Math.Clamp(value, 0.2f, 4f); UpdateScroll(); Invalidate(); } }
+        public float Zoom { get => _zoom; set { _zoom = value <= 0 ? 0 : Math.Clamp(value, 0.2f, 4f); UpdateScroll(); Invalidate(); ZoomChanged?.Invoke(); } }
         float Scale => _zoom == 0 ? FitZoom : _zoom;
         void UpdateScroll()
         {
@@ -217,7 +293,7 @@ public sealed class PreviewForm : Form
             var b = _pages[_page];
             AutoScrollMinSize = _zoom == 0 ? Size.Empty : new Size((int)(b.Width * Scale) + 60, (int)(b.Height * Scale) + 50);
         }
-        protected override void OnResize(EventArgs e) { UpdateScroll(); base.OnResize(e); }
+        protected override void OnResize(EventArgs e) { UpdateScroll(); base.OnResize(e); if (_zoom == 0) ZoomChanged?.Invoke(); }
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             if ((ModifierKeys & Keys.Control) != 0) { Zoom = Scale * (e.Delta > 0 ? 1.15f : 1 / 1.15f); return; }
