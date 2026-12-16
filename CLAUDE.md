@@ -29,6 +29,16 @@ Logo and icons (Raf asked 2026-12-15, "make sure all the logos are top tier and 
 - [x] New mark (teal tile, white hanger, sparkle) for the exe icon, window icon and sidebar logo; .ico has 10 sizes, 16-24 px hand-tuned.
 - [x] UI icons: new undo/redo, person and restore icons; line weight scales with icon size. Check with `--render-icons <dir>`.
 
+Batch 2 (Raf's list, 2026-12-16):
+1. [ ] Sharp on high-DPI screens: on Raf's HP laptop everything looks blurry ("480p, not 4K"). Find why and fix it.
+2. [ ] Login PIN to open the app.
+3. [ ] Password to show credit card info (Info 1-3) and to print credit card tags. (So Info 1-3 are card details: keep them encrypted.)
+4. [ ] Typing a new name on a Credit row looks the customer up by name automatically and fills the ID (no F4 needed).
+5. [ ] All shortcuts move from F keys to Ctrl+number keys.
+6. [ ] Import and export let you choose what to include: which weeks, price list or not, customers, Totals, etc.
+7. [ ] Price list becomes a spreadsheet like the weekly sheet.
+8. [ ] Remove Multiplier and the אחראי line from the main weekly sheet. אחראי becomes a separate side panel, with a notes box beside it.
+
 Next batch: (empty, add Raf's requests here)
 
 ## Decisions and gotchas
