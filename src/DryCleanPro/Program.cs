@@ -23,6 +23,7 @@ static class Program
             MessageBox.Show("Could not open the data file:\n\n" + ex.Message, "Best Clean", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
+        if (!LockScreen.Run(null)) return;
         Application.Run(new MainForm());
     }
 

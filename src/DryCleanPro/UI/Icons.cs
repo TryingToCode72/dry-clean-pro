@@ -13,7 +13,7 @@ public static class Icons
     {
         "sheet", "customers", "books", "prices", "settings", "undo", "redo", "print", "export", "import", "panel", "history",
         "plus", "minus", "close", "check", "chevron", "left", "right", "up", "down", "search", "zoomin", "zoomout", "trash",
-        "text", "file", "table", "menu", "folder", "database", "save", "restore", "alert", "info", "keyboard",
+        "text", "file", "table", "menu", "folder", "database", "save", "restore", "alert", "info", "keyboard", "lock", "unlock", "fx",
     };
 
     public static void Draw(Graphics g, string name, RectangleF box, Color color, float stroke = 1.8f)
@@ -24,7 +24,7 @@ public static class Icons
         g.TranslateTransform(box.X + (box.Width - 24 * s) / 2, box.Y + (box.Height - 24 * s) / 2);
         g.ScaleTransform(s, s);
         // the line weight follows the size a little (thinner at 16 px, bolder at 48 px) so every size looks like the same family
-        float px = stroke * Math.Clamp(24 * s / 20f, 0.82f, 1.25f);
+        float px = stroke * Math.Clamp(24 * s / Dpi.Scale / 20f, 0.82f, 1.25f) * Dpi.Scale;
         using var pen = new Pen(color, px / s) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
         using var fill = new SolidBrush(color);
         switch (name)
@@ -189,6 +189,30 @@ public static class Icons
                 g.DrawEllipse(pen, 3.5f, 3.5f, 17, 17);
                 g.DrawLine(pen, 12, 11, 12, 16.5f);
                 g.FillEllipse(fill, 10.9f, 6.9f, 2.2f, 2.2f);
+                break;
+            case "lock":
+            case "unlock":
+                using (var p = Theme.Rounded(new RectangleF(4.5f, 10.5f, 15, 10.5f), 2.5f)) g.DrawPath(pen, p);
+                using (var p = new GraphicsPath())
+                {
+                    // shackle: closed for "lock", swung open to the right for "unlock"
+                    if (name == "lock") { p.AddLine(8, 10.5f, 8, 7.5f); p.AddArc(8, 3.5f, 8, 8, 180, 180); p.AddLine(16, 7.5f, 16, 10.5f); }
+                    else { p.AddLine(8, 10.5f, 8, 7.5f); p.AddArc(8, 3.5f, 8, 8, 180, 150); }
+                    g.DrawPath(pen, p);
+                }
+                g.DrawLine(pen, 12, 14.5f, 12, 17);
+                break;
+            case "fx":   // the formula bar's "fx"
+                using (var p = new GraphicsPath())
+                {
+                    p.AddBezier(11.5f, 4.5f, 9, 3.5f, 8, 5, 7.8f, 8);
+                    p.AddLine(7.8f, 8, 7, 17);
+                    p.AddBezier(7, 17, 6.8f, 19.5f, 5.5f, 20.5f, 3.5f, 19.5f);
+                    g.DrawPath(pen, p);
+                }
+                g.DrawLine(pen, 5, 10, 11, 10);
+                g.DrawLine(pen, 13.5f, 11, 20, 19);
+                g.DrawLine(pen, 20, 11, 13.5f, 19);
                 break;
             case "keyboard":
                 using (var p = Theme.Rounded(new RectangleF(2.5f, 6, 19, 12.5f), 2.5f)) g.DrawPath(pen, p);

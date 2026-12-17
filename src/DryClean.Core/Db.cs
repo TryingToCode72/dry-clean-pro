@@ -77,6 +77,7 @@ CREATE INDEX IF NOT EXISTS ix_rows_week ON sheet_rows(week_id);
         ["historic_received"] = "0",
         ["blank_credit_rows"] = "12",
         ["blank_cash_rows"] = "9",
+        ["auto_lock_minutes"] = "15",   // lock the app after this many idle minutes (0 = never)
     };
 
     void SeedDefaults(SqliteConnection c)

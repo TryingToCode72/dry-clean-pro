@@ -8,16 +8,18 @@ public class SettingsPage : Page
 {
     readonly MainForm _main;
     readonly TextBox _shop;
-    readonly NumericUpDown _cut, _cols, _rows, _lw, _lh, _font, _blankCredit, _blankCash;
+    readonly NumericUpDown _cut, _cols, _rows, _lw, _lh, _font, _blankCredit, _blankCash, _lockAfter;
     readonly Toggle _incResp;
     readonly ComboBox _layout, _tagPrinter, _reportPrinter;
     readonly FlatButton _save;
     readonly Label _status;
     bool _loading, _dirty;
     public override string Title => "Settings";
-    public override string Subtitle => "Business details, tags, printers and backups";
+    public override string Subtitle => "Business details, security, shortcuts, tags, printers and backups";
 
-    const int LeftW = 270, CardW = 700, LabelW = 230;
+    static int LeftW => S(270);
+    static int CardW => S(700);
+    static int LabelW => S(230);
 
     /// <summary>One settings group: title and a short explanation on the left, a card of fields on the right.</summary>
     sealed class Group
@@ -25,49 +27,50 @@ public class SettingsPage : Page
         public readonly Panel Root;
         readonly CardPanel _card;
         readonly Label _desc;
-        int _y = 10;
+        int _y = S(10);
         public Group(string icon, string title, string desc)
         {
-            Root = new Panel { Width = LeftW + CardW, BackColor = Theme.Bg, Margin = new Padding(0, 0, 0, 26) };
-            var badge = new IconBadge(icon) { Location = new Point(0, 4) };
-            var t = Theme.Label(title, Theme.H2); t.Location = new Point(44, 8);
-            _desc = Theme.Label(desc, Theme.Small, Theme.Muted); _desc.MaximumSize = new Size(LeftW - 66, 0); _desc.Location = new Point(44, 38);
+            Root = new Panel { Width = LeftW + CardW, BackColor = Theme.Bg, Margin = Pad(0, 0, 0, 26) };
+            var badge = new IconBadge(icon) { Location = Pt(0, 4) };
+            var t = Theme.Label(title, Theme.H2); t.Location = Pt(44, 8);
+            _desc = Theme.Label(desc, Theme.Small, Theme.Muted); _desc.MaximumSize = new Size(LeftW - S(66), 0); _desc.Location = Pt(44, 38);
             _card = new CardPanel { Location = new Point(LeftW, 0), Width = CardW, Padding = new Padding(0) };
             Root.Controls.AddRange(new Control[] { badge, t, _desc, _card });
             Fit();
         }
-        void Fit() { _card.Height = _y + 16; Root.Height = Math.Max(_card.Height, _desc.Bottom + 10); }
+        void Fit() { _card.Height = _y + S(16); Root.Height = Math.Max(_card.Height, _desc.Bottom + S(10)); }
         void Divider()
         {
-            if (_y <= 10) return;
-            _card.Controls.Add(new Panel { BackColor = Theme.GridLine, Location = new Point(24, _y), Size = new Size(CardW - 54, 1) });
+            if (_y <= S(10)) return;
+            _card.Controls.Add(new Panel { BackColor = Theme.GridLine, Location = new Point(S(24), _y), Size = new Size(CardW - S(54), 1) });
         }
         public void Field(string label, Control input, string hint = null)
         {
             Divider();
-            int top = _y + 14;
-            var l = Theme.Label(label, Theme.Body, Theme.Text); l.Location = new Point(26, top + 8);
-            Control host = input is TextBox or NumericUpDown or ComboBox ? Theme.Box(input, input.Width + 20) : input;
-            int ih = input == host ? input.GetPreferredSize(Size.Empty).Height : host.Height;
-            host.Location = new Point(LabelW + 26, input == host ? top + Math.Max(0, (36 - ih) / 2) : top);
+            int top = _y + S(14);
+            var l = Theme.Label(label, Theme.Body, Theme.Text); l.Location = new Point(S(26), top + S(8));
+            l.MaximumSize = new Size(LabelW - S(8), 0);
+            Control host = input is TextBox or NumericUpDown or ComboBox ? Theme.Box(input, input.Width + S(20)) : input;
+            int ih = input == host ? Math.Max(input.Height, input.GetPreferredSize(Size.Empty).Height) : host.Height;
+            host.Location = new Point(LabelW + S(26), top + Math.Max(0, (S(36) - ih) / 2));
             _card.Controls.Add(l); _card.Controls.Add(host);
-            int bottom = top + 36;
+            int bottom = Math.Max(top + S(36), host.Bottom);
             if (hint != null)
             {
                 var h = Theme.Label(hint, Theme.Small, Theme.Muted);
-                h.MaximumSize = new Size(CardW - LabelW - 60, 0);
-                h.Location = new Point(LabelW + 28, bottom + 4); _card.Controls.Add(h);
+                h.MaximumSize = new Size(CardW - LabelW - S(60), 0);
+                h.Location = new Point(LabelW + S(28), bottom + S(4)); _card.Controls.Add(h);
                 bottom = h.Bottom;
             }
-            _y = bottom + 14;
+            _y = bottom + S(14);
             Fit();
         }
         public void Block(Control c)
         {
             Divider();
-            c.Location = new Point(26, _y + 16);
+            c.Location = new Point(S(26), _y + S(16));
             _card.Controls.Add(c);
-            _y = c.Bottom + 16;
+            _y = c.Bottom + S(16);
             Fit();
         }
     }
@@ -78,7 +81,7 @@ public class SettingsPage : Page
         readonly string _icon;
         public IconBadge(string icon)
         {
-            _icon = icon; Size = new Size(34, 34);
+            _icon = icon; Size = Sz(34, 34);
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
         }
         protected override void OnPaint(PaintEventArgs e)
@@ -86,10 +89,10 @@ public class SettingsPage : Page
             var g = e.Graphics;
             g.Clear(Theme.Bg);
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            var c = new RectangleF(1, 1, 31, 31);
+            var c = RcF(1, 1, 31, 31);
             using (var b = Theme.Gradient(c, Color.White, Theme.AccentSoft, angle: 45f)) g.FillEllipse(b, c);
             using (var p = new Pen(Theme.AccentSoft)) g.DrawEllipse(p, c);
-            Icons.Draw(g, _icon, RectangleF.Inflate(c, -8, -8), Theme.Accent, 1.8f);
+            Icons.Draw(g, _icon, RectangleF.Inflate(c, -S(8f), -S(8f)), Theme.Accent, 1.8f);
         }
     }
 
@@ -98,47 +101,69 @@ public class SettingsPage : Page
         _main = main;
 
         // ---------- action bar: save state on the left, Save on the right
-        var bar = new Panel { Dock = DockStyle.Top, Height = 58, BackColor = Theme.Bg };
-        _status = new Label { AutoSize = false, Size = new Size(360, 38), Location = new Point(0, 6), TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Body, ForeColor = Theme.Muted };
+        var bar = new Panel { Dock = DockStyle.Top, Height = S(58), BackColor = Theme.Bg };
+        _status = new Label { AutoSize = false, Size = Sz(360, 38), Location = Pt(0, 6), TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Body, ForeColor = Theme.Muted };
         _status.Paint += (s, e) =>
         {
             // coloured dot before the text
             e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             using var b = new SolidBrush(_dirty ? Theme.Warning : Theme.Success);
-            e.Graphics.FillEllipse(b, 2, 15, 8, 8);
+            e.Graphics.FillEllipse(b, S(2), (_status.Height - S(8)) / 2, S(8), S(8));
         };
-        _status.Padding = new Padding(16, 0, 0, 0);
+        _status.Padding = Pad(16, 0, 0, 0);
         _save = Theme.Primary("Save settings", (s, e) => Save());
-        _save.IconName = "check"; _save.IconColor = Color.White; _save.Width = 170;
+        _save.IconName = "check"; _save.IconColor = Color.White; _save.Width = S(170);
         bar.Controls.Add(_status); bar.Controls.Add(_save);
-        bar.Resize += (s, e) => _save.Location = new Point(Math.Min(bar.Width, LeftW + CardW + 4) - _save.Width - 4, 6);
+        bar.Resize += (s, e) => _save.Location = new Point(Math.Min(bar.Width, LeftW + CardW + S(4)) - _save.Width - S(4), S(6));
 
-        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Bg };
-        var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Location = new Point(0, 4), BackColor = Theme.Bg, Padding = new Padding(0, 0, 0, 20) };
+        var scroll = new SteadyScrollPanel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Bg };
+        var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Location = Pt(0, 4), BackColor = Theme.Bg, Padding = Pad(0, 0, 0, 20) };
         scroll.Controls.Add(stack);
         Controls.Add(scroll);
         Controls.Add(bar);
 
-        NumericUpDown Num(decimal min, decimal max, int dec = 0) => new() { Minimum = min, Maximum = max, DecimalPlaces = dec, Width = 90, Font = Theme.Body, TextAlign = HorizontalAlignment.Right };
+        NumericUpDown Num(decimal min, decimal max, int dec = 0) => new() { Minimum = min, Maximum = max, DecimalPlaces = dec, Width = S(90), Font = Theme.Body, TextAlign = HorizontalAlignment.Right };
 
         // business
         var biz = new Group("settings", "Business", "Your name on printouts and the partners' share.");
-        _shop = new TextBox { Width = 260, Font = Theme.Body };
+        _shop = new TextBox { Width = S(260), Font = Theme.Body };
         biz.Field("Name on printouts", _shop);
         _cut = Num(0, 100, 2);
         biz.Field("Our cut (%)", _cut, "Used for new weeks. Each week keeps its own %. Only shown in Books.");
         _incResp = new Toggle();
-        var respRow = new FlowLayoutPanel { AutoSize = false, Size = new Size(380, 28), WrapContents = false, BackColor = Color.White, Margin = new Padding(0) };
+        var respRow = new FlowLayoutPanel { AutoSize = false, Size = Sz(380, 28), WrapContents = false, BackColor = Color.White, Margin = new Padding(0) };
         respRow.Controls.Add(_incResp);
-        var respText = Theme.Label("Count it in the week totals", Theme.Body, Theme.Text); respText.Margin = new Padding(8, 3, 0, 0);
+        var respText = Theme.Label("Count it in the week totals", Theme.Body, Theme.Text); respText.Margin = Pad(8, 3, 0, 0);
         respText.Click += (s, e) => _incResp.Checked = !_incResp.Checked;
         respRow.Controls.Add(respText);
-        biz.Field("אחראי line", respRow, "Your sheets leave it out, so this is off.");
+        biz.Field("אחראי panel", respRow, "Your sheets leave it out, so this is off.");
         stack.Controls.Add(biz.Root);
+
+        // security
+        var sec = new Group("lock", "Security", "The PIN opens the app. The card info password guards Info 1-3: showing it, printing it on credit tags and exporting it.");
+        sec.Field("App PIN", ActionRow(("lock", "Change PIN…", () => Security.ChangePin(FindForm())), ("lock", "Lock now", () => _main.Lock())));
+        _cardBtn = Theme.Tool("lock", "Change password…", (s, e) => { Security.ChangeCardPassword(FindForm()); UpdateCardButton(); });
+        sec.Field("Card info password", Wrap(_cardBtn), "Once typed, card info stays open for 5 minutes, then hides again.");
+        _lockAfter = Num(0, 240);
+        sec.Field("Lock after (minutes)", _lockAfter, "Locks the app when nobody uses it for this long. 0 = never.");
+        stack.Controls.Add(sec.Root);
+
+        // keyboard shortcuts
+        var keys = new Group("keyboard", "Keyboard shortcuts", "Click a shortcut, then press the new keys. Backspace removes it, Esc keeps the old one. Saved straight away.");
+        _keyList = new ShortcutList(CardW - S(52));
+        keys.Block(_keyList);
+        var keyBtns = ActionRow(("restore", "Reset to Ctrl+number", () =>
+        {
+            if (Ask.Show(FindForm(), "Put every shortcut back to the defaults (Ctrl+1 to Ctrl+9, Ctrl+P, Ctrl+Z, Ctrl+Y)?", "Keyboard shortcuts",
+                    MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            Shortcuts.ResetAll(); _keyList.Reload(); Toast.Show(FindForm(), "Shortcuts reset");
+        }));
+        keys.Block(keyBtns);
+        stack.Controls.Add(keys.Root);
 
         // tags
         var tags = new Group("tag", "Tags", "How the tags are laid out. Check a print preview after changing these.");
-        _layout = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260, Font = Theme.Body };
+        _layout = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(260), Font = Theme.Body };
         _layout.Items.AddRange(new object[] { "A4 sheet of tags to cut out", "One tag per label (label printer)" });
         tags.Field("Print tags on", _layout);
         _cols = Num(1, 6); _rows = Num(1, 12);
@@ -163,30 +188,54 @@ public class SettingsPage : Page
         _blankCredit = Num(1, 60); _blankCash = Num(1, 60);
         sheet.Field("Credit lines", _blankCredit);
         sheet.Field("Cash lines", _blankCash);
+        sheet.Field("Column widths", ActionRow(("restore", "Reset column widths", () => { SheetColumns.Reset(); Toast.Show(FindForm(), "Column widths reset"); })),
+            "Drag a column's edge on the sheet to change its width. It is remembered.");
         stack.Controls.Add(sheet.Root);
 
         // data
         var data = new Group("database", "Your data", "Everything is saved as you type, in one file on this PC. Back it up now and then.");
-        var file = new PathChip(App.Db.Path, CardW - 54);
+        var file = new PathChip(App.Db.Path, CardW - S(54));
         data.Block(file);
-        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = true, MaximumSize = new Size(CardW - 50, 0), BackColor = Color.White, Margin = new Padding(0) };
-        FlatButton Btn(string icon, string text, Action run) { var b = Theme.Tool(icon, text, (s, e) => run()); b.Margin = new Padding(0, 0, 8, 8); return b; }
+        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = true, MaximumSize = new Size(CardW - S(50), 0), BackColor = Color.White, Margin = new Padding(0) };
+        FlatButton Btn(string icon, string text, Action run) { var b = Theme.Tool(icon, text, (s, e) => run()); b.Margin = Pad(0, 0, 8, 8); return b; }
         row.Controls.Add(Btn("save", "Back up now…", Backup));
         row.Controls.Add(Btn("restore", "Restore a backup…", Restore));
         row.Controls.Add(Btn("folder", "Open data folder", () => Process.Start(new ProcessStartInfo { FileName = App.DataFolder, UseShellExecute = true })));
         data.Block(row);
-        var row2 = new FlowLayoutPanel { AutoSize = true, WrapContents = true, MaximumSize = new Size(CardW - 50, 0), BackColor = Color.White, Margin = new Padding(0) };
-        row2.Controls.Add(Btn("export", "Export everything to Excel…", () => WorkbookIO.Export(FindForm())));
+        var row2 = new FlowLayoutPanel { AutoSize = true, WrapContents = true, MaximumSize = new Size(CardW - S(50), 0), BackColor = Color.White, Margin = new Padding(0) };
+        row2.Controls.Add(Btn("export", "Export to Excel…", () => WorkbookIO.Export(FindForm())));
         row2.Controls.Add(Btn("import", "Import a workbook…", () => WorkbookIO.Import(FindForm())));
         data.Block(row2);
         stack.Controls.Add(data.Root);
 
         // anything changed: show "unsaved changes"
-        foreach (var n in new[] { _cut, _cols, _rows, _lw, _lh, _font, _blankCredit, _blankCash }) n.ValueChanged += (s, e) => Dirty();
+        foreach (var n in new[] { _cut, _cols, _rows, _lw, _lh, _font, _blankCredit, _blankCash, _lockAfter }) n.ValueChanged += (s, e) => Dirty();
         foreach (var c in new[] { _layout, _tagPrinter, _reportPrinter }) c.SelectedIndexChanged += (s, e) => Dirty();
         _shop.TextChanged += (s, e) => Dirty();
         _incResp.CheckedChanged += (s, e) => Dirty();
         SetDirty(false);
+    }
+
+    FlatButton _cardBtn;
+    readonly ShortcutList _keyList;
+
+    static FlowLayoutPanel Wrap(params Control[] cs)
+    {
+        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = new Padding(0), Padding = new Padding(0) };
+        foreach (var c in cs) { c.Margin = Pad(0, 0, 8, 0); row.Controls.Add(c); }
+        row.Size = row.GetPreferredSize(Size.Empty);
+        return row;
+    }
+
+    static FlowLayoutPanel ActionRow(params (string icon, string text, Action run)[] buttons) =>
+        Wrap(buttons.Select(b => (Control)Theme.Tool(b.icon, b.text, (s, e) => b.run())).ToArray());
+
+    void UpdateCardButton()
+    {
+        bool has = Security.HasCardPassword;
+        _cardBtn.Text = has ? "Change password…" : "Set a password…";
+        int tw = TextRenderer.MeasureText(_cardBtn.Text, Theme.BodyBold).Width;
+        _cardBtn.Width = tw + S(18 + 8 + 30);
     }
 
     /// <summary>The data file's path in a soft grey box with a file icon.</summary>
@@ -195,19 +244,19 @@ public class SettingsPage : Page
         public PathChip(string path, int width)
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Text = path; Size = new Size(width, 44); Font = Theme.Body; AccessibleName = "Data file " + path;
+            Text = path; Size = new Size(width, S(44)); Font = Theme.Body; AccessibleName = "Data file " + path;
         }
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             g.Clear(Color.White);
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using (var path = Theme.Rounded(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 9))
+            using (var path = Theme.Rounded(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), S(9f)))
             using (var b = new SolidBrush(Theme.HeaderBg))
             using (var p = new Pen(Theme.GridLine)) { g.FillPath(b, path); g.DrawPath(p, path); }
-            Icons.Draw(g, "file", new RectangleF(13, 12, 20, 20), Theme.Accent, 1.7f);
-            TextRenderer.DrawText(g, "DATA FILE", Theme.Caption, new Point(42, 6), Theme.Muted);
-            TextRenderer.DrawText(g, Text, Theme.Small, new Rectangle(42, 22, Width - 52, 18), Theme.Text, TextFormatFlags.PathEllipsis | TextFormatFlags.NoPrefix);
+            Icons.Draw(g, "file", new RectangleF(S(13f), (Height - S(20f)) / 2f, S(20f), S(20f)), Theme.Accent, 1.7f);
+            TextRenderer.DrawText(g, "DATA FILE", Theme.Caption, Pt(42, 6), Theme.Muted);
+            TextRenderer.DrawText(g, Text, Theme.Small, new Rectangle(S(42), S(22), Width - S(52), S(18)), Theme.Text, TextFormatFlags.PathEllipsis | TextFormatFlags.NoPrefix);
         }
     }
 
@@ -230,7 +279,7 @@ public class SettingsPage : Page
 
     static ComboBox Printers()
     {
-        var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 240, Font = Theme.Body };
+        var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(240), Font = Theme.Body };
         c.Items.Add("Windows default");
         try { foreach (string p in PrinterSettings.InstalledPrinters) c.Items.Add(p); } catch { }
         c.SelectedIndex = 0;
@@ -268,6 +317,9 @@ public class SettingsPage : Page
         Select(_reportPrinter, db.Get("report_printer"));
         _blankCredit.Value = Clamp(_blankCredit, db.GetDecimal("blank_credit_rows"));
         _blankCash.Value = Clamp(_blankCash, db.GetDecimal("blank_cash_rows"));
+        _lockAfter.Value = Clamp(_lockAfter, db.GetDecimal("auto_lock_minutes"));
+        UpdateCardButton();
+        _keyList.Reload();
     }
 
     void Save()
@@ -287,6 +339,8 @@ public class SettingsPage : Page
         db.Set("report_printer", _reportPrinter.SelectedIndex <= 0 ? "" : (string)_reportPrinter.SelectedItem);
         db.Set("blank_credit_rows", N(_blankCredit));
         db.Set("blank_cash_rows", N(_blankCash));
+        db.Set("auto_lock_minutes", N(_lockAfter));
+        Security.AutoLockMinutes = (int)_lockAfter.Value;
         App.Reload();
         _main.RefreshShopName();
         SetDirty(false);
@@ -322,6 +376,156 @@ public class SettingsPage : Page
         catch (Exception ex)
         {
             Ask.Show(FindForm(), "Could not restore: " + ex.Message, "Restore", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+}
+
+/// <summary>
+/// Settings > Keyboard shortcuts: every command with its keys drawn as key caps. Click a row (or Enter on it),
+/// press the new keys and it is saved. Backspace clears it, Esc keeps the old keys.
+/// </summary>
+sealed class ShortcutList : Control
+{
+    readonly List<(string group, Shortcuts.Command cmd)> _rows = new();
+    int _hover = -1, _sel = -1, _capture = -1;
+    string _error;
+    static int RowH => S(40);
+    static int GroupH => S(30);
+
+    public ShortcutList(int width)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        TabStop = true; Font = Theme.Body; Width = width; BackColor = Color.White;
+        AccessibleName = "Keyboard shortcuts"; AccessibleRole = AccessibleRole.List;
+        string last = null;
+        foreach (var c in Shortcuts.All) { _rows.Add((c.Group != last ? c.Group : null, c)); last = c.Group; }
+        Height = Layout().Last().Bottom + S(4);
+    }
+
+    /// <summary>Row rectangles (the group caption sits above the first row of each group).</summary>
+    List<Rectangle> Layout()
+    {
+        var list = new List<Rectangle>();
+        int y = 0;
+        foreach (var (group, _) in _rows)
+        {
+            if (group != null) y += GroupH;
+            list.Add(new Rectangle(0, y, Width, RowH));
+            y += RowH;
+        }
+        return list;
+    }
+
+    public void Reload() { _capture = -1; _error = null; Invalidate(); }
+
+    int RowAt(Point p) { var l = Layout(); for (int i = 0; i < l.Count; i++) if (l[i].Contains(p)) return i; return -1; }
+
+    protected override void OnMouseMove(MouseEventArgs e) { int h = RowAt(e.Location); if (h != _hover) { _hover = h; Cursor = h >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); } base.OnMouseMove(e); }
+    protected override void OnMouseLeave(EventArgs e) { _hover = -1; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        Focus();
+        int i = RowAt(e.Location);
+        if (i >= 0) { _sel = i; StartCapture(i); }
+        base.OnMouseDown(e);
+    }
+    protected override void OnLostFocus(EventArgs e) { _capture = -1; _error = null; Invalidate(); base.OnLostFocus(e); }
+    protected override void OnGotFocus(EventArgs e) { if (_sel < 0) _sel = 0; Invalidate(); base.OnGotFocus(e); }
+
+    void StartCapture(int i)
+    {
+        _capture = i; _error = null; Invalidate();
+        AccessibilityNotifyClients(AccessibleEvents.Focus, i);
+    }
+
+    protected override bool IsInputKey(Keys keyData) => _capture >= 0 || (keyData & Keys.KeyCode) is Keys.Up or Keys.Down || base.IsInputKey(keyData);
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (!Focused) return base.ProcessCmdKey(ref msg, keyData);
+        var code = keyData & Keys.KeyCode;
+        if (_capture < 0)
+        {
+            if (keyData == Keys.Up) { _sel = Math.Max(0, _sel - 1); Invalidate(); return true; }
+            if (keyData == Keys.Down) { _sel = Math.Min(_rows.Count - 1, _sel + 1); Invalidate(); return true; }
+            if (keyData is Keys.Enter or Keys.Space && _sel >= 0) { StartCapture(_sel); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+        // capturing: every key goes to us, nothing runs
+        if (code is Keys.ControlKey or Keys.ShiftKey or Keys.Menu or Keys.LWin or Keys.RWin) return true;
+        if (keyData == Keys.Tab || keyData == (Keys.Shift | Keys.Tab)) { _capture = -1; _error = null; Invalidate(); return base.ProcessCmdKey(ref msg, keyData); }
+        var id = _rows[_capture].cmd.Id;
+        if (keyData == Keys.Escape) { _capture = -1; _error = null; Invalidate(); return true; }
+        if (keyData is Keys.Back or Keys.Delete)
+        {
+            Shortcuts.Set(id, Keys.None);
+            _capture = -1; _error = null; Invalidate();
+            Toast.Show(FindForm(), $"\"{Shortcuts.Name(id)}\" has no shortcut now");
+            return true;
+        }
+        var problem = Shortcuts.Problem(id, keyData);
+        if (problem != null) { _error = problem; Invalidate(); return true; }
+        Shortcuts.Set(id, keyData);
+        _capture = -1; _error = null; Invalidate();
+        Toast.Show(FindForm(), $"{Shortcuts.Name(id)}: {Shortcuts.Text(keyData)}");
+        return true;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(BackColor);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        var rects = Layout();
+        for (int i = 0; i < _rows.Count; i++)
+        {
+            var (group, cmd) = _rows[i];
+            var r = rects[i];
+            if (group != null)
+                TextRenderer.DrawText(g, group.ToUpperInvariant(), Theme.Caption, new Rectangle(S(2), r.Top - GroupH + S(10), Width, S(18)), Theme.Muted, TextFormatFlags.NoPrefix);
+            bool cap = i == _capture, hot = i == _hover || (Focused && i == _sel && _capture < 0);
+            var box = new RectangleF(0.5f, r.Top + S(2) + 0.5f, Width - 1.5f, r.Height - S(4));
+            if (cap || hot)
+                using (var path = Theme.Rounded(box, S(8f)))
+                {
+                    using (var b = new SolidBrush(cap ? Theme.AccentLight : Theme.HeaderBg)) g.FillPath(b, path);
+                    if (cap) using (var p = new Pen(Theme.Accent, S(1.5f))) g.DrawPath(p, path);
+                    else if (Focused && i == _sel) using (var p = new Pen(Theme.Border)) g.DrawPath(p, path);
+                }
+            TextRenderer.DrawText(g, cmd.Name, Font, new Rectangle(S(12), r.Top, Width / 2, r.Height), Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+
+            int right = Width - S(12);
+            if (cap)
+            {
+                var txt = _error ?? "Press the new keys…";
+                var col = _error != null ? Theme.Danger : Theme.Accent;
+                TextRenderer.DrawText(g, txt, _error != null ? Theme.Small : Theme.BodyBold, new Rectangle(Width / 2 - S(40), r.Top, right - (Width / 2 - S(40)), r.Height), col,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                continue;
+            }
+            var keys = Shortcuts.Get(cmd.Id);
+            if (keys == Keys.None)
+            {
+                TextRenderer.DrawText(g, "none", Theme.Small, new Rectangle(0, r.Top, right, r.Height), Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+                continue;
+            }
+            // key caps, right-aligned: Ctrl  1
+            var parts = Shortcuts.Text(keys).Split('+');
+            int x = right;
+            for (int k = parts.Length - 1; k >= 0; k--)
+            {
+                int w = Math.Max(S(26), TextRenderer.MeasureText(parts[k], Theme.Caption).Width + S(12));
+                x -= w;
+                var chip = new RectangleF(x + 0.5f, r.Top + (r.Height - S(24)) / 2f, w, S(22f));
+                using (var path = Theme.Rounded(chip, S(5f)))
+                {
+                    using (var b = new SolidBrush(Color.White)) g.FillPath(b, path);
+                    using (var p = new Pen(Theme.Border)) g.DrawPath(p, path);
+                    using (var p = new Pen(Theme.Border, S(2f))) g.DrawLine(p, chip.X + S(4f), chip.Bottom, chip.Right - S(4f), chip.Bottom);
+                }
+                TextRenderer.DrawText(g, parts[k], Theme.Caption, Rectangle.Round(chip), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                x -= S(5);
+            }
         }
     }
 }

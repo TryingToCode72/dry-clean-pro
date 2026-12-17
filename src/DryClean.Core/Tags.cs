@@ -168,3 +168,36 @@ public static class TagBuilder
         return false;
     }
 }
+
+/// <summary>Finds customers on file by the name typed on a Credit line (English or Hebrew name).</summary>
+public static class CustomerLookup
+{
+    static string Norm(string s) => new string((s ?? "").ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+    static IEnumerable<string> Words(string s) => (s ?? "").ToLowerInvariant().Split(new[] { ' ', '-', '.', ',', '\'', '"' }, StringSplitOptions.RemoveEmptyEntries).Select(Norm).Where(w => w.Length > 0);
+
+    /// <summary>Customers whose whole name is the name typed (case, spaces and punctuation ignored).</summary>
+    public static List<Customer> Exact(string typed, IEnumerable<Customer> customers)
+    {
+        var t = Norm(typed);
+        if (t.Length < 2) return new();
+        return customers.Where(c => Norm(c.NameEn) == t || Norm(c.NameHe) == t).ToList();
+    }
+
+    /// <summary>
+    /// Customers the typed name could mean: every typed word is the start of a word of their name
+    /// ("dav coh" finds "David Cohen"). Exact matches first.
+    /// </summary>
+    public static List<Customer> Candidates(string typed, IEnumerable<Customer> customers)
+    {
+        var tw = Words(typed).ToList();
+        if (tw.Count == 0 || tw.Sum(w => w.Length) < 2) return new();
+        bool Fits(string name)
+        {
+            var nw = Words(name).ToList();
+            return nw.Count > 0 && tw.All(t => nw.Any(n => n.StartsWith(t)));
+        }
+        var exact = Exact(typed, customers).Select(c => c.Id).ToHashSet();
+        return customers.Where(c => Fits(c.NameEn) || Fits(c.NameHe))
+            .OrderByDescending(c => exact.Contains(c.Id)).ThenBy(c => c.Id).ToList();
+    }
+}

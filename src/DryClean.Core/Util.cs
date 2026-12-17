@@ -109,3 +109,73 @@ public static class Parse
         return v.IndexOfAny(new[] { ',', '"', '\n', '\r' }) >= 0 ? "\"" + v.Replace("\"", "\"\"") + "\"" : v;
     }
 }
+
+/// <summary>
+/// The app PIN and the card-info password are never stored, only a salted PBKDF2 hash ("pbkdf2$iterations$salt$hash").
+/// Checking takes a moment on purpose, so guessing is slow.
+/// </summary>
+public static class Passwords
+{
+    const int Iterations = 60_000;
+
+    public static string Hash(string secret)
+    {
+        var salt = RandomNumberGenerator.GetBytes(16);
+        var hash = Pbkdf2(Encoding.UTF8.GetBytes(secret ?? ""), salt, Iterations, 32);
+        return $"pbkdf2${Iterations}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
+    }
+
+    public static bool Verify(string secret, string stored)
+    {
+        if (string.IsNullOrEmpty(stored)) return false;
+        var p = stored.Split('$');
+        if (p.Length != 4 || p[0] != "pbkdf2" || !int.TryParse(p[1], out int it)) return false;
+        try
+        {
+            var salt = Convert.FromBase64String(p[2]);
+            var want = Convert.FromBase64String(p[3]);
+            if (it < 1 || it > 10_000_000 || want.Length is < 16 or > 64) return false;
+            var got = Pbkdf2(Encoding.UTF8.GetBytes(secret ?? ""), salt, it, want.Length);
+            return CryptographicOperations.FixedTimeEquals(got, want);
+        }
+        catch (FormatException) { return false; }
+    }
+
+    /// <summary>
+    /// PBKDF2-HMAC-SHA256. Uses the system's own when it has one; some systems (Wine, older Windows builds)
+    /// lack it, so the same standard steps are done by hand with HMAC. Both give the same bytes.
+    /// </summary>
+    public static byte[] Pbkdf2(byte[] password, byte[] salt, int iterations, int length)
+    {
+        try { return Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA256, length); }
+        catch (CryptographicException) { return Pbkdf2Manual(password, salt, iterations, length); }
+        catch (PlatformNotSupportedException) { return Pbkdf2Manual(password, salt, iterations, length); }
+    }
+
+    public static byte[] Pbkdf2Manual(byte[] password, byte[] salt, int iterations, int length)
+    {
+        using var hmac = new HMACSHA256(password);
+        var result = new byte[length];
+        var block = new byte[salt.Length + 4];
+        Buffer.BlockCopy(salt, 0, block, 0, salt.Length);
+        int done = 0;
+        for (int i = 1; done < length; i++)
+        {
+            block[^4] = (byte)(i >> 24); block[^3] = (byte)(i >> 16); block[^2] = (byte)(i >> 8); block[^1] = (byte)i;
+            var u = hmac.ComputeHash(block);
+            var t = (byte[])u.Clone();
+            for (int k = 1; k < iterations; k++)
+            {
+                u = hmac.ComputeHash(u);
+                for (int j = 0; j < t.Length; j++) t[j] ^= u[j];
+            }
+            int n = Math.Min(t.Length, length - done);
+            Buffer.BlockCopy(t, 0, result, done, n);
+            done += n;
+        }
+        return result;
+    }
+
+    /// <summary>A PIN is 4 to 8 digits.</summary>
+    public static bool ValidPin(string pin) => pin != null && pin.Length is >= 4 and <= 8 && pin.All(char.IsDigit);
+}

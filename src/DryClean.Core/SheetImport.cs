@@ -280,7 +280,13 @@ public static class SheetImport
         var known = db.Customers();
         foreach (var c in res.Customers)
         {
-            if (known.ContainsKey(c.Id) && !replaceCustomers) continue;
+            if (known.TryGetValue(c.Id, out var had))
+            {
+                if (!replaceCustomers) continue;
+                // a file exported without card info must not wipe the card info already in the app
+                if (string.IsNullOrWhiteSpace(c.Pay1) && string.IsNullOrWhiteSpace(c.Pay2) && string.IsNullOrWhiteSpace(c.Pay3))
+                { c.Pay1 = had.Pay1; c.Pay2 = had.Pay2; c.Pay3 = had.Pay3; }
+            }
             db.SaveCustomer(c);
             customers++;
         }

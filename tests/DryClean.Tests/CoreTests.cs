@@ -296,4 +296,72 @@ public class CoreTests : IDisposable
         Assert.StartsWith("יום ראשון", s);
         Assert.Contains("כסלו", s);
     }
+
+    [Fact]
+    public void ManualPbkdf2MatchesTheSystemOne()
+    {
+        var pw = System.Text.Encoding.UTF8.GetBytes("1234");
+        var salt = new byte[16]; for (int i = 0; i < 16; i++) salt[i] = (byte)(i * 7);
+        var sys = System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2(pw, salt, 1000, System.Security.Cryptography.HashAlgorithmName.SHA256, 32);
+        Assert.Equal(sys, Passwords.Pbkdf2Manual(pw, salt, 1000, 32));
+        Assert.Equal(System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2(pw, salt, 3, System.Security.Cryptography.HashAlgorithmName.SHA256, 48), Passwords.Pbkdf2Manual(pw, salt, 3, 48));
+    }
+
+    [Fact]
+    public void PinAndPasswordAreStoredAsSaltedHashes()
+    {
+        var a = Passwords.Hash("1234");
+        var b = Passwords.Hash("1234");
+        Assert.NotEqual(a, b);                       // salted
+        Assert.DoesNotContain("1234", a);
+        Assert.True(Passwords.Verify("1234", a));
+        Assert.False(Passwords.Verify("1235", a));
+        Assert.False(Passwords.Verify("1234", ""));
+        Assert.False(Passwords.Verify("1234", "garbage"));
+        Assert.True(Passwords.ValidPin("0042"));
+        Assert.False(Passwords.ValidPin("123"));
+        Assert.False(Passwords.ValidPin("12a4"));
+    }
+
+    [Fact]
+    public void ExportCanLeaveOutWeeksPricesAndCardInfo()
+    {
+        var w1 = SheetImport.Read(Fixture("week.csv"), _g, 22).Weeks[0];
+        _db.SaveWholeWeek(w1);
+        var w2 = _db.CreateWeek(w1.Date.AddDays(7));
+        _db.SaveCustomer(new Customer { Id = 1, NameEn = "dan", Phone = "0501", Pay1 = "card", Pay2 = "exp", Pay3 = "cvv" });
+        var path = Path.Combine(_dir, "some.xlsx");
+        SheetExport.ExportWorkbook(_db, path, new SheetExport.WorkbookOptions { WeekIds = new HashSet<long> { w2.Id }, Prices = false, CardInfo = false });
+        using (var wb = new ClosedXML.Excel.XLWorkbook(path))
+        {
+            Assert.DoesNotContain(wb.Worksheets, x => x.Name == "Prices");
+            Assert.Single(wb.Worksheets, x => x.Name.StartsWith("Week"));
+            var info = wb.Worksheet("Personal Info Main");
+            Assert.Equal("dan", info.Cell(1, 1).GetString());
+            Assert.Equal("", info.Cell(1, 2).GetString());
+        }
+        // importing that file over the app keeps the card info that is already there
+        var res = SheetImport.Read(path, _g, 22);
+        SheetImport.SaveInto(_db, res, true, out _, out _);
+        Assert.Equal("card", _db.Customers()[1].Pay1);
+    }
+
+    [Fact]
+    public void CustomerLookupFindsByNameAndWordStarts()
+    {
+        var list = new[]
+        {
+            new Customer { Id = 1, NameEn = "David Cohen", NameHe = "דוד כהן" },
+            new Customer { Id = 2, NameEn = "Dan Levi" },
+            new Customer { Id = 3, NameEn = "Moshe Cohen" },
+        };
+        Assert.Equal(1, Assert.Single(CustomerLookup.Exact("david  COHEN", list)).Id);
+        Assert.Equal(1, Assert.Single(CustomerLookup.Exact("דוד כהן", list)).Id);
+        Assert.Empty(CustomerLookup.Exact("Cohen", list));
+        Assert.Equal(new long[] { 1, 3 }, CustomerLookup.Candidates("cohen", list).Select(c => c.Id));
+        Assert.Equal(new long[] { 1 }, CustomerLookup.Candidates("dav coh", list).Select(c => c.Id));
+        Assert.Equal(new long[] { 1, 2 }, CustomerLookup.Candidates("da", list).Select(c => c.Id));
+        Assert.Empty(CustomerLookup.Candidates("d", list));     // one letter is too little to guess from
+        Assert.Empty(CustomerLookup.Candidates("zzz", list));
+    }
 }

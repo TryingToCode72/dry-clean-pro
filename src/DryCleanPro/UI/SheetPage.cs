@@ -1,10 +1,12 @@
+using System.Globalization;
 using DryClean.Core;
 using DryCleanPro.Printing;
 
 namespace DryCleanPro.UI;
 
 /// <summary>
-/// The weekly sheet: Credit, Cash and אחראי tables, edited like Excel, almost full screen.
+/// The weekly sheet: Credit and Cash tables, edited like Excel (formula bar, column letters, sum of the selection),
+/// almost full screen. The אחראי line has its own panel on the right, with a notes box.
 /// Week details, totals and notes live in a panel that slides out from the right; printing and exporting are pop-out menus.
 /// Every change is kept in an undo history (Ctrl+Z / Ctrl+Y) per week.
 /// </summary>
@@ -16,103 +18,131 @@ public class SheetPage : Page
     readonly TextBox _hebDate;
     readonly NumericUpDown _number;
     readonly Panel _scroll, _body;
-    readonly SectionView _credit, _cash, _resp;
-    readonly DataGridView _totalsGrid;
-    readonly Label _sCredit, _sCash, _sResp, _sMult, _sDisc, _sSum, _sPieces;
+    readonly SectionView _credit, _cash;
+    readonly ResponsiblePanel _resp;
+    readonly SheetGrid _totalsGrid;
+    readonly FormulaBar _formula;
+    readonly SumBar _sumBar;
+    readonly Label _sCredit, _sCash, _sResp, _sDisc, _sSum, _sPieces;
     readonly HeroCard _hero;
     readonly NumericUpDown _justified;
     readonly TextBox _justNote, _weekNotes;
     readonly WeekPanel _panel;
-    readonly FlatButton _undoBtn, _redoBtn, _panelBtn;
+    readonly FlatButton _undoBtn, _redoBtn, _panelBtn, _respBtn;
+    readonly Panel _respGap;
     readonly SheetHistory _history = new();
     Week _week;
     bool _binding;
     List<HeaderStat> _stats = new();
+    SheetGrid _activeGrid;
 
     public override string Title => _week == null ? "Week" : $"Week {_week.Number}";
-    public override string Subtitle => _week == null ? "" : _week.Date.ToString("dddd d MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("en-GB"));
+    public override string Subtitle => _week == null ? "" : _week.Date.ToString("dddd d MMMM yyyy", CultureInfo.GetCultureInfo("en-GB"));
     public override IReadOnlyList<HeaderStat> HeaderStats => _stats;
 
     public SheetPage(MainForm main)
     {
         _main = main;
-        Padding = new Padding(20, 2, 20, 14);
+        Padding = Pad(20, 2, 20, 14);
 
         // ---------------- toolbar: week navigation on the left, actions on the right
-        var bar = new Panel { Dock = DockStyle.Top, Height = 54, BackColor = Theme.Bg };
-        var left = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false, BackColor = Theme.Bg, Padding = new Padding(0, 4, 0, 0) };
-        var prev = Theme.Tool("left", null, (s, e) => Step(1), "Previous week"); prev.Margin = new Padding(0, 0, 6, 0);
+        var bar = new Panel { Dock = DockStyle.Top, Height = S(54), BackColor = Theme.Bg };
+        var left = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false, BackColor = Theme.Bg, Padding = Pad(0, 4, 0, 0) };
+        var prev = Theme.Tool("left", null, (s, e) => Step(1), "Previous week"); prev.Margin = Pad(0, 0, 6, 0);
         _weekPick = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Font = new Font(Theme.FontName, 10.5f), Margin = new Padding(0) };
-        var next = Theme.Tool("right", null, (s, e) => Step(-1), "Next week"); next.Margin = new Padding(6, 0, 0, 0);
-        var weekBox = Theme.Box(_weekPick, 250); weekBox.Margin = new Padding(0, 1, 0, 0);
+        var next = Theme.Tool("right", null, (s, e) => Step(-1), "Next week"); next.Margin = Pad(6, 0, 0, 0);
+        var weekBox = Theme.Box(_weekPick, S(250)); weekBox.Margin = Pad(0, 1, 0, 0);
         _weekPick.AccessibleName = "Choose week";
-        var newWeek = Theme.Primary("New week", (s, e) => NewWeek()); newWeek.IconName = "plus"; newWeek.IconColor = Color.White; newWeek.Width = 136; newWeek.Height = 40; newWeek.Margin = new Padding(14, -1, 0, 0);
-        var weekArrows = new ButtonGroup(prev, next) { Margin = new Padding(0, 0, 8, 0) };
+        var newWeek = Theme.Primary("New week", (s, e) => NewWeek()); newWeek.IconName = "plus"; newWeek.IconColor = Color.White; newWeek.Width = S(136); newWeek.Height = S(40); newWeek.Margin = new Padding(S(14), -S(1), 0, 0);
+        Theme.Tip(newWeek, "Start a new week  " + KeysFor("sheet.newweek"));
+        var weekArrows = new ButtonGroup(prev, next) { Margin = Pad(0, 0, 8, 0) };
         left.Controls.AddRange(new Control[] { weekArrows, weekBox, newWeek });
 
-        var right = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, BackColor = Theme.Bg, Padding = new Padding(0, 4, 0, 0), FlowDirection = FlowDirection.LeftToRight };
-        _undoBtn = Theme.Tool("undo", null, (s, e) => Undo(), "Undo  (Ctrl+Z)"); _undoBtn.Margin = new Padding(0, 0, 4, 0);
-        _redoBtn = Theme.Tool("redo", null, (s, e) => Redo(), "Redo  (Ctrl+Y)"); _redoBtn.Margin = new Padding(0, 0, 4, 0);
+        var right = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, BackColor = Theme.Bg, Padding = Pad(0, 4, 0, 0), FlowDirection = FlowDirection.LeftToRight };
+        _undoBtn = Theme.Tool("undo", null, (s, e) => Undo(), "Undo  " + KeysFor("edit.undo")); _undoBtn.Margin = Pad(0, 0, 4, 0);
+        _redoBtn = Theme.Tool("redo", null, (s, e) => Redo(), "Redo  " + KeysFor("edit.redo")); _redoBtn.Margin = Pad(0, 0, 4, 0);
         FlatButton historyBtn = null;
-        historyBtn = Theme.Tool("history", null, (s, e) => ShowHistory(historyBtn), "Recent changes: go back to any of them"); historyBtn.Margin = new Padding(0, 0, 14, 0);
+        historyBtn = Theme.Tool("history", null, (s, e) => ShowHistory(historyBtn), "Recent changes: go back to any of them"); historyBtn.Margin = Pad(0, 0, 14, 0);
         FlatButton printBtn = null, exportBtn = null;
         printBtn = Theme.Primary("Print", (s, e) => Menus.Pop(printBtn, new[]
         {
-            new Menus.Item("Check and print tags", "tag", "Ctrl+P", PrintTags, Hint: "The week summary prints on the אחראי tag"),
+            new Menus.Item("Check and print tags", "tag", Shortcuts.Text("sheet.print"), PrintTags, Hint: "Credit tags ask for the card info password"),
             new Menus.Item("Print week summary page", "print", null, () => { if (_week != null) Reports.WeekSummary(_week, FindForm()); }),
             Menus.Sep,
             new Menus.Item("Save tags as text file", "text", null, SaveTagsText),
         }));
-        printBtn.IconName = "print"; printBtn.IconColor = Color.White; printBtn.DropArrow = true; printBtn.Width = 118; printBtn.Height = 40; printBtn.Margin = new Padding(0, -1, 8, 0);
+        printBtn.IconName = "print"; printBtn.IconColor = Color.White; printBtn.DropArrow = true; printBtn.Width = S(118); printBtn.Height = S(40); printBtn.Margin = new Padding(0, -S(1), S(8), 0);
         printBtn.AccessibleName = "Print menu";
         exportBtn = Theme.Tool("export", "Export", (s, e) => Menus.Pop(exportBtn, new[]
         {
             new Menus.Item("Export this week to Excel", "table", null, ExportExcel),
             new Menus.Item("Export this week as CSV", "text", null, ExportCsv),
             Menus.Sep,
-            new Menus.Item("Export everything (one workbook)…", "export", null, () => WorkbookIO.Export(FindForm()), Hint: "Every week, Totals, prices and customers in one Excel file"),
-            new Menus.Item("Import from a workbook or CSV…", "import", null, () => WorkbookIO.Import(FindForm())),
+            new Menus.Item("Export to a workbook…", "export", null, () => WorkbookIO.Export(FindForm()), Hint: "Choose the weeks, Totals, prices and customers"),
+            new Menus.Item("Import from a workbook or CSV…", "import", null, () => WorkbookIO.Import(FindForm()), Hint: "Choose what to bring in"),
         }), drop: true);
-        exportBtn.Margin = new Padding(0, 0, 8, 0);
-        _panelBtn = Theme.Tool("panel", "Week", (s, e) => TogglePanel(), "Week details, totals and notes  (Ctrl+.)");
+        exportBtn.Margin = Pad(0, 0, 8, 0);
+        _panelBtn = Theme.Tool("panel", "Week", (s, e) => TogglePanel(), "Week details, totals and notes  " + KeysFor("sheet.panel"));
         _panelBtn.Margin = new Padding(0);
-        var historyGroup = new ButtonGroup(_undoBtn, _redoBtn, historyBtn) { Margin = new Padding(0, 0, 14, 0) };
-        right.Controls.AddRange(new Control[] { historyGroup, printBtn, exportBtn, _panelBtn });
+        _respBtn = Theme.Tool("customers", Hebrew.Responsible, (s, e) => ShowResponsible(!_resp.Visible, remember: true), "Show or hide the person-in-charge panel");
+        _respBtn.Margin = Pad(0, 0, 8, 0);
+        var historyGroup = new ButtonGroup(_undoBtn, _redoBtn, historyBtn) { Margin = Pad(0, 0, 14, 0) };
+        right.Controls.AddRange(new Control[] { historyGroup, printBtn, exportBtn, _respBtn, _panelBtn });
         bar.Controls.Add(left);
         bar.Controls.Add(right);
 
-        // ---------------- body: the sheet card fills everything
+        // ---------------- body: formula bar on top, the sheet card, the אחראי panel on the right
         _body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg };
         Controls.Add(_body);
         Controls.Add(bar);
 
-        var sheetCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(8, 6, 8, 12) };
-        _scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.White, Padding = new Padding(10, 4, 10, 10) };
+        _formula = new FormulaBar { Dock = DockStyle.Top };
+        _formula.Commit += FormulaCommit;
+        _formula.Cancel += () => _activeGrid?.Focus();
+        var gap = new Panel { Dock = DockStyle.Top, Height = S(8), BackColor = Theme.Bg };
+
+        _resp = new ResponsiblePanel { Dock = DockStyle.Right };
+        _resp.Changed += () => { Recalc(); Record(); };
+        var respGap = _respGap = new Panel { Dock = DockStyle.Right, Width = S(12), BackColor = Theme.Bg };
+
+        var sheetCard = new CardPanel { Dock = DockStyle.Fill, Padding = Pad(8, 6, 8, 10) };
+        _scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.White, Padding = Pad(10, 4, 10, 10) };
+        _sumBar = new SumBar { Dock = DockStyle.Bottom };
         sheetCard.Controls.Add(_scroll);
+        sheetCard.Controls.Add(_sumBar);
         _body.Controls.Add(sheetCard);
+        _body.Controls.Add(respGap);
+        _body.Controls.Add(_resp);
+        _body.Controls.Add(gap);
+        _body.Controls.Add(_formula);
 
         _credit = new SectionView(Section.Credit, App.Db.GetInt("blank_credit_rows"));
         _cash = new SectionView(Section.Cash, App.Db.GetInt("blank_cash_rows"));
-        _resp = new SectionView(Section.Responsible, 1);
-        _totalsGrid = new SheetGrid { ReadOnly = true, FooterRows = 0, RowHeadersVisible = true, TabStop = false };
-        var stack = _stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Color.White, Location = new Point(14, 8) };
-        foreach (var v in new[] { _credit, _cash, _resp }) { v.Margin = new Padding(0, 0, 0, 14); stack.Controls.Add(v); }
-        var tLabel = new Label { Text = "Totals and multiplier", Font = Theme.H2, Height = 40, AutoSize = false, Width = 400, TextAlign = ContentAlignment.MiddleLeft };
+        _totalsGrid = new SheetGrid { ReadOnly = true, FooterRows = 0, RowHeadersVisible = true, TabStop = false, ShowLetters = false };
+        _totalsGrid.ColumnHeadersHeight = S(34);
+        var stack = _stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Color.White, Location = Pt(14, 8) };
+        foreach (var v in new[] { _credit, _cash }) { v.Margin = Pad(0, 0, 0, 14); stack.Controls.Add(v); }
+        var tLabel = new Label { Text = "Week totals", Font = Theme.H2, Height = S(40), AutoSize = false, Width = S(400), TextAlign = ContentAlignment.MiddleLeft };
         stack.Controls.Add(tLabel);
         stack.Controls.Add(_totalsGrid);
         _scroll.Controls.Add(stack);
         _scroll.Resize += (s, e) => { SizeSections(); if (IsHandleCreated) BeginInvoke(SizeSections); };
+        SheetColumns.Changed += () => { if (_week != null) { BuildTotalsGrid(_totalsGrid.Tag as List<Garment> ?? App.ColumnsFor(_week)); Recalc(); SizeSections(); } };
 
         // Enter / arrows flow from one table to the next
         _credit.Grid.LeaveDown = () => _cash.FocusCell(false);
         _cash.Grid.LeaveUp = () => _credit.FocusCell(true);
-        _cash.Grid.LeaveDown = () => _resp.FocusCell(false);
+        _cash.Grid.LeaveDown = () => { if (_resp.Visible) _resp.FocusFirst(); };
         _resp.Grid.LeaveUp = () => _cash.FocusCell(true);
-        foreach (var v in new[] { _credit, _cash, _resp })
+        foreach (var v in new[] { _credit, _cash })
         {
-            v.Changed += () => { Recalc(); Record(); };
-            v.Grid.Enter += (s, e) => ScrollIntoView(v);
+            var view = v;
+            v.Changed += () => { Recalc(); Record(); UpdateFormula(); };
+            v.Grid.Enter += (s, e) => { _activeGrid = view.Grid; ScrollIntoView(view); UpdateFormula(); };
+            v.CellMoved += () => { if (view.Grid.ContainsFocus || _activeGrid == view.Grid) { _activeGrid = view.Grid; UpdateFormula(); } };
         }
+        _resp.Grid.Enter += (s, e) => { _activeGrid = _resp.Grid; UpdateFormula(); };
+        _resp.CellMoved += () => { if (_activeGrid == _resp.Grid) UpdateFormula(); };
 
         // ---------------- the slide-out week panel (floats over the sheet's right edge)
         _panel = new WeekPanel { Visible = false };
@@ -121,7 +151,7 @@ public class SheetPage : Page
         _panel.CloseRequested += () => TogglePanel(false);
         _body.Resize += (s, e) => PlacePanel();
         var f = _panel.Content;
-        const int W = WeekPanel.InnerWidth;
+        int W = WeekPanel.InnerWidth;
 
         // week details
         f.Controls.Add(WeekPanel.Caption("Week details", 2));
@@ -129,59 +159,58 @@ public class SheetPage : Page
         _hebDate = new TextBox { Font = new Font(Theme.FontName, 10.5f), RightToLeft = RightToLeft.Yes };
         _number = new NumericUpDown { Minimum = 1, Maximum = 100000, Font = new Font(Theme.FontName, 10.5f) };
         _date.AccessibleName = "Week date"; _hebDate.AccessibleName = "Hebrew date"; _number.AccessibleName = "Week number";
-        var details = new TableLayoutPanel { Width = W, Height = 3 * 44, ColumnCount = 2, RowCount = 3, BackColor = Theme.Bg, Margin = new Padding(0, 0, 0, 6) };
-        details.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 104));
+        var details = new TableLayoutPanel { Width = W, Height = 3 * S(44), ColumnCount = 2, RowCount = 3, BackColor = Theme.Bg, Margin = Pad(0, 0, 0, 6) };
+        details.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(104)));
         details.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         void Detail(int row, string label, Control input, int width)
         {
             details.Controls.Add(new Label { Text = label, AutoSize = true, ForeColor = Theme.Muted, Font = Theme.Body, Anchor = AnchorStyles.Left, Margin = new Padding(0) }, 0, row);
-            var b = Theme.Box(input, width); b.Anchor = AnchorStyles.Left; b.Margin = new Padding(0, 4, 0, 4);
+            var b = Theme.Box(input, width); b.Anchor = AnchorStyles.Left; b.Margin = Pad(0, 4, 0, 4);
             details.Controls.Add(b, 1, row);
         }
-        Detail(0, "Date", _date, W - 104);
-        Detail(1, "Hebrew date", _hebDate, W - 104);
-        Detail(2, "Week number", _number, 96);
+        Detail(0, "Date", _date, W - S(104));
+        Detail(1, "Hebrew date", _hebDate, W - S(104));
+        Detail(2, "Week number", _number, S(96));
         f.Controls.Add(details);
 
         // totals
         f.Controls.Add(WeekPanel.Caption("This week", 10));
-        _hero = new HeroCard { Width = W, Height = 122, Margin = new Padding(0, 0, 0, 8) };
+        _hero = new HeroCard { Width = W, Height = S(122), Margin = Pad(0, 0, 0, 8) };
         f.Controls.Add(_hero);
-        var numbers = new CardPanel { Width = W, Padding = new Padding(18, 10, 18, 12), Margin = new Padding(0, 0, 0, 4) };
+        var numbers = new CardPanel { Width = W, Padding = Pad(18, 10, 18, 12), Margin = Pad(0, 0, 0, 4) };
         var nf = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Color.White };
         numbers.Controls.Add(nf);
-        const int IW = W - 40;
+        int IW = W - S(40);
         void Line(string caption, out Label value, bool divider = true)
         {
-            var p = new LinePanel { Width = IW, Height = 31, Margin = new Padding(0), Divider = divider };
-            var c = new Label { Text = caption, AutoSize = true, Font = Theme.Body, ForeColor = Theme.Muted, Location = new Point(0, 6), BackColor = Color.Transparent };
-            value = new Label { AutoSize = false, Width = 170, Height = 29, Location = new Point(IW - 170, 1), TextAlign = ContentAlignment.MiddleRight, Font = Theme.BodyBold, BackColor = Color.Transparent };
+            var p = new LinePanel { Width = IW, Height = S(31), Margin = new Padding(0), Divider = divider };
+            var c = new Label { Text = caption, AutoSize = true, Font = Theme.Body, ForeColor = Theme.Muted, Location = Pt(0, 6), BackColor = Color.Transparent };
+            value = new Label { AutoSize = false, Width = S(170), Height = S(29), Location = new Point(IW - S(170), S(1)), TextAlign = ContentAlignment.MiddleRight, Font = Theme.BodyBold, BackColor = Color.Transparent };
             p.Controls.Add(c); p.Controls.Add(value);
             nf.Controls.Add(p);
         }
         Line("Credit", out _sCredit);
         Line("Cash", out _sCash);
         Line(Hebrew.Responsible, out _sResp);
-        Line("Multiplier", out _sMult);
         Line("Discrepancy", out _sDisc);
         Line("Sum (unexplained)", out _sSum);
         Line("Orders / pieces", out _sPieces, divider: false);
-        numbers.Height = 7 * 31 + 30;
+        numbers.Height = 6 * S(31) + S(30);
         f.Controls.Add(numbers);
 
         f.Controls.Add(WeekPanel.Caption("Justified discrepancy", 10));
-        var jRow = new FlowLayoutPanel { Width = W, Height = 40, WrapContents = false, Margin = new Padding(0), BackColor = Theme.Bg };
+        var jRow = new FlowLayoutPanel { Width = W, Height = S(40), WrapContents = false, Margin = new Padding(0), BackColor = Theme.Bg };
         _justified = new NumericUpDown { DecimalPlaces = 2, Minimum = -100000, Maximum = 100000, TextAlign = HorizontalAlignment.Right, Font = Theme.Body, AccessibleName = "Justified discrepancy" };
         _justNote = new TextBox { Font = Theme.Body, PlaceholderText = "why (e.g. tallit)", AccessibleName = "Reason for justified discrepancy" };
-        var jb = Theme.Box(_justified, 104); jb.Margin = new Padding(0, 0, 8, 0);
-        var nb = Theme.Box(_justNote, W - 112); nb.Margin = new Padding(0);
+        var jb = Theme.Box(_justified, S(104)); jb.Margin = Pad(0, 0, 8, 0);
+        var nb = Theme.Box(_justNote, W - S(112)); nb.Margin = new Padding(0);
         jRow.Controls.Add(jb); jRow.Controls.Add(nb);
         f.Controls.Add(jRow);
         f.Controls.Add(WeekPanel.Caption("Week notes", 10));
-        _weekNotes = new TextBox { Height = 52, Multiline = true, Font = Theme.Body, AccessibleName = "Week notes" };
-        var wb = Theme.Box(_weekNotes, W); wb.Margin = new Padding(0, 0, 0, 16);
+        _weekNotes = new TextBox { Height = S(52), Multiline = true, Font = Theme.Body, AccessibleName = "Week notes" };
+        var wb = Theme.Box(_weekNotes, W); wb.Margin = Pad(0, 0, 0, 16);
         f.Controls.Add(wb);
-        var del = Theme.DangerButton("Delete this week", (s, e) => DeleteWeek()); del.IconName = "trash"; del.IconColor = Theme.Danger; del.Width = W; del.Margin = new Padding(0, 0, 0, 10);
+        var del = Theme.DangerButton("Delete this week", (s, e) => DeleteWeek()); del.IconName = "trash"; del.IconColor = Theme.Danger; del.Width = W; del.Margin = Pad(0, 0, 0, 10);
         f.Controls.Add(del);
 
         // ---------------- events
@@ -219,7 +248,58 @@ public class SheetPage : Page
         UpdateHistoryButtons();
     }
 
+    static string KeysFor(string id) => Shortcuts.Text(id) is { Length: > 0 } k ? $"({k})" : "";
+
     public void FocusSheet() => BeginInvoke(() => _credit.FocusNewRow());
+
+    // ------------------------------------------------------------------ formula bar and sum of the selection
+    SectionView ActiveView => _activeGrid == _credit.Grid ? _credit : _activeGrid == _cash.Grid ? _cash : null;
+
+    (SheetGrid grid, int row, int col)? _fxTarget;
+
+    void UpdateFormula()
+    {
+        if (_formula.Editing) return;
+        var g = _activeGrid;
+        if (g?.CurrentCell == null) { _fxTarget = null; _formula.Show("", "", false); _sumBar.Show(null); return; }
+        int row = g.CurrentCell.RowIndex, col = g.CurrentCell.ColumnIndex;
+        _fxTarget = (g, row, col);
+        string where = g == _resp.Grid ? Hebrew.Responsible : g == _credit.Grid ? "Credit" : "Cash";
+        string addr = g == _resp.Grid ? (row < g.Rows.Count ? Convert.ToString(g.Rows[row].Cells[0].Value) : "") : g.Address(row, col);
+        bool editable = !g.IsFooter(row) && !g.Columns[col].ReadOnly && !g.ReadOnly;
+        _formula.Show(where + "  " + addr, g.Raw(row, col), editable);
+
+        // sum / count / average of the numbers selected, like Excel's status bar
+        if (g.SelectedCells.Count < 2 || g.SelectedCells.Count > 3000) { _sumBar.Show(null); return; }
+        decimal sum = 0; int count = 0; bool money = false;
+        foreach (DataGridViewCell c in g.SelectedCells)
+        {
+            var raw = g.Raw(c.RowIndex, c.ColumnIndex);
+            if (decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out var v))
+            {
+                sum += v; count++;
+                if (ActiveView?.IsPriceColumn(c.ColumnIndex) == true || (g == _resp.Grid && _resp.IsPriceRow(c.RowIndex))) money = true;
+            }
+        }
+        string F(decimal v) => money ? App.Money(v) : v.ToString("#,0.##", CultureInfo.InvariantCulture);
+        _sumBar.Show(count == 0 ? null : new[] { ("Average", F(count == 0 ? 0 : Math.Round(sum / count, 2))), ("Count", count.ToString()), ("Sum", F(sum)) });
+    }
+
+    void FormulaCommit(string text)
+    {
+        if (_fxTarget is not { } t) return;
+        var (g, row, col) = t;
+        if (g == _resp.Grid) _resp.SetFromFormulaBar(row, text);
+        else if (g == _credit.Grid) _credit.SetFromFormulaBar(row, col, text);
+        else if (g == _cash.Grid) _cash.SetFromFormulaBar(row, col, text);
+        // Enter in the formula bar: back to the sheet, on the same cell (a click elsewhere keeps that click)
+        if (ContainsFocus && !g.ContainsFocus && FindFocusedGrid() == null)
+        {
+            g.Focus();
+            if (row < g.Rows.Count && col < g.Columns.Count) g.CurrentCell = g.Rows[row].Cells[col];
+        }
+        BeginInvoke(UpdateFormula);
+    }
 
     // ------------------------------------------------------------------ panel
     bool _panelOpen;
@@ -245,19 +325,31 @@ public class SheetPage : Page
         Anim.Run(_panel, 220, p => _panel.Left = (int)(from + (to - from) * p), () => { if (!_panelOpen) _panel.Visible = false; else _panel.FocusFirst(); });
     }
 
+    bool EditingText => ActiveControl is TextBoxBase || (FindFocusedGrid()?.IsCurrentCellInEditMode ?? false)
+                        || (FindForm()?.ActiveControl is TextBoxBase) || ContainsFocus && GetFocused() is TextBoxBase;
+
+    public override bool RunCommand(string id)
+    {
+        switch (id)
+        {
+            case "edit.undo": if (EditingText) return false; Undo(); return true;
+            case "edit.redo": if (EditingText) return false; Redo(); return true;
+            case "sheet.print": PrintTags(); return true;
+            case "sheet.panel": TogglePanel(); return true;
+            case "sheet.newweek": NewWeek(); return true;
+            case "sheet.find":
+                if (FindFocusedGrid() is { } g && g.IsCurrentCellInEditMode) g.EndEdit();
+                if (_activeGrid == _cash.Grid) { Toast.Show(FindForm(), "Customers are looked up on Credit lines"); return true; }
+                if (_activeGrid != _credit.Grid) _credit.FocusNewRow();
+                _credit.FindCustomer();
+                return true;
+        }
+        return false;
+    }
+
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        bool editingText = ActiveControl is TextBoxBase || (FindFocusedGrid()?.IsCurrentCellInEditMode ?? false)
-                           || (FindForm()?.ActiveControl is TextBoxBase) || ContainsFocus && GetFocused() is TextBoxBase;
-        switch (keyData)
-        {
-            case Keys.Control | Keys.Z when !editingText: Undo(); return true;
-            case Keys.Control | Keys.Y when !editingText:
-            case Keys.Control | Keys.Shift | Keys.Z when !editingText: Redo(); return true;
-            case Keys.Control | Keys.P: PrintTags(); return true;
-            case Keys.Control | Keys.OemPeriod: TogglePanel(); return true;
-            case Keys.Escape when _panelOpen: TogglePanel(false); return true;
-        }
+        if (keyData == Keys.Escape && _panelOpen) { TogglePanel(false); return true; }
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
@@ -267,7 +359,7 @@ public class SheetPage : Page
         while (c is ContainerControl cc && cc.ActiveControl != null) c = cc.ActiveControl;
         return c;
     }
-    DataGridView FindFocusedGrid() => new[] { _credit, _cash, _resp }.Select(v => v.Grid).FirstOrDefault(g => g.ContainsFocus);
+    DataGridView FindFocusedGrid() => new[] { _credit.Grid, _cash.Grid, _resp.Grid }.FirstOrDefault(g => g.ContainsFocus);
 
     // ------------------------------------------------------------------ history (undo / redo)
     void Record()
@@ -329,8 +421,10 @@ public class SheetPage : Page
     }
 
     // ------------------------------------------------------------------ loading
+    bool _respInit;
     public override void OnShown()
     {
+        if (!_respInit) { _respInit = true; InitResponsible(); }
         if (_week == null)
         {
             var list = App.Db.WeekList();
@@ -359,6 +453,7 @@ public class SheetPage : Page
         _credit.Bind(w, cols);
         _cash.Bind(w, cols);
         _resp.Bind(w, cols);
+        _activeGrid ??= _credit.Grid;
         BuildTotalsGrid(cols);
         SizeSections();
         _scroll.ResumeLayout();
@@ -429,13 +524,34 @@ public class SheetPage : Page
     // ------------------------------------------------------------------ layout
     FlowLayoutPanel _stack;
 
+    /// <summary>
+    /// The אחראי panel beside the sheet. Remembered; the first time it is shown only on wide screens,
+    /// so a laptop keeps the whole sheet in view (the toolbar button brings it back).
+    /// </summary>
+    void ShowResponsible(bool show, bool remember)
+    {
+        if (remember) App.Db.Set("resp_panel", show ? "1" : "0");
+        _resp.Visible = _respGap.Visible = show;
+        _respBtn.BaseColor = show ? Theme.AccentLight : Color.White;
+        _respBtn.BorderColor = show ? Theme.AccentSoft : Theme.Border;
+        _respBtn.Invalidate();
+        if (!show && _resp.ContainsFocus) _cash.FocusCell(true);
+    }
+
+    void InitResponsible()
+    {
+        var saved = App.Db.Get("resp_panel");
+        bool show = saved.Length > 0 ? saved == "1" : Screen.FromControl(this).WorkingArea.Width / Dpi.Scale >= 1500;
+        ShowResponsible(show, remember: false);
+    }
+
     void SizeSections()
     {
         // as wide as the window, or wider (then the sheet scrolls sideways) so no column gets squeezed
-        int need = new[] { _credit, _cash, _resp }.Max(v => v.Grid.RowHeadersWidth + v.Grid.Columns.Cast<DataGridViewColumn>()
-            .Sum(c => c.AutoSizeMode == DataGridViewAutoSizeColumnMode.Fill ? c.MinimumWidth : c.Width) + 4);
+        // as wide as its columns (they can be widened by dragging, like Excel); the card scrolls sideways when needed
+        int need = Math.Max(_credit.NeededWidth, _cash.NeededWidth);
         int w = Math.Max(need, _scroll.ClientSize.Width - _scroll.Padding.Horizontal - 2);
-        foreach (var v in new[] { _credit, _cash, _resp }) v.Width = w;
+        foreach (var v in new[] { _credit, _cash }) v.FitWidth(w);   // Notes takes the room that is left
         _totalsGrid.Width = Math.Min(w, _totalsGrid.Columns.Cast<DataGridViewColumn>().Sum(c => c.Width) + _totalsGrid.RowHeadersWidth + 2);
         _totalsGrid.Height = _totalsGrid.ColumnHeadersHeight + _totalsGrid.Rows.Cast<DataGridViewRow>().Sum(r => r.Height) + 2;
         // After the window gets narrower, make the scroll area shrink too (WinForms keeps the old width otherwise).
@@ -454,12 +570,13 @@ public class SheetPage : Page
     {
         _totalsGrid.Columns.Clear();
         void Col(string h, int w, DataGridViewContentAlignment a) =>
-            _totalsGrid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = h, Width = w, SortMode = DataGridViewColumnSortMode.NotSortable, DefaultCellStyle = { Alignment = a } });
-        Col("", SectionView.NameWidth + SectionView.IdWidth, DataGridViewContentAlignment.MiddleRight);
-        foreach (var g in cols) Col(g.Name, g.IsMain ? SectionView.CountWidth : SectionView.ExtraWidth, DataGridViewContentAlignment.MiddleCenter);
-        Col("Price", SectionView.PriceWidth, DataGridViewContentAlignment.MiddleRight);
+            _totalsGrid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = h, Width = w, SortMode = DataGridViewColumnSortMode.NotSortable, DefaultCellStyle = { Alignment = a }, Resizable = DataGridViewTriState.False });
+        // lines up with the Credit and Cash columns above (same widths)
+        Col("", SheetColumns.Width("name") + SheetColumns.Width("id"), DataGridViewContentAlignment.MiddleRight);
+        foreach (var g in cols) Col(g.Name, SheetColumns.Width("g" + g.Id, g.IsMain), DataGridViewContentAlignment.MiddleCenter);
+        Col("Price", SheetColumns.Width("price"), DataGridViewContentAlignment.MiddleRight);
         _totalsGrid.Rows.Clear();
-        _totalsGrid.Rows.Add(2);
+        _totalsGrid.Rows.Add(1);
         _totalsGrid.DefaultCellStyle.Font = new Font(Theme.FontName, 10f, FontStyle.Bold);
         _totalsGrid.DefaultCellStyle.BackColor = Color.FromArgb(241, 245, 249);
         _totalsGrid.Tag = cols;
@@ -475,7 +592,7 @@ public class SheetPage : Page
         _sCash.Text = App.Money(s.Cash.Price);
         _sResp.Text = App.Money(s.Responsible.Price) + (inc ? "" : " (not in total)");
         _sResp.ForeColor = inc ? Theme.Text : Theme.Muted;
-        _sMult.Text = App.Money(s.All.MultiplierSum);
+        _resp.SetTotal(s.Responsible.Price, inc);
         _sDisc.Text = App.Money(s.Discrepancy);
         _sDisc.ForeColor = s.Discrepancy == 0 ? Theme.Text : Theme.Warning;
         _sSum.Text = App.Money(s.Unexplained);
@@ -490,18 +607,13 @@ public class SheetPage : Page
         };
         _main.UpdateTitle();
 
-        if (_totalsGrid.Tag is List<Garment> cols && _totalsGrid.Rows.Count == 2)
+        // the Multiplier row is not on the sheet any more (it is still in the Excel export and the summary printout)
+        if (_totalsGrid.Tag is List<Garment> cols && _totalsGrid.Rows.Count == 1)
         {
             var t = _totalsGrid.Rows[0].Cells;
-            var m = _totalsGrid.Rows[1].Cells;
-            t[0].Value = "Totals"; m[0].Value = "Multiplier";
-            for (int i = 0; i < cols.Count; i++)
-            {
-                t[1 + i].Value = s.All.Count(cols[i].Id).ToString();
-                m[1 + i].Value = App.Money(s.All.MultiplierFor(cols[i].Id));
-            }
+            t[0].Value = inc ? "Credit + Cash + " + Hebrew.Responsible : "Credit + Cash";
+            for (int i = 0; i < cols.Count; i++) t[1 + i].Value = s.All.Count(cols[i].Id).ToString();
             t[1 + cols.Count].Value = App.Money(s.All.Price);
-            m[1 + cols.Count].Value = App.Money(s.All.MultiplierSum);
         }
     }
 
@@ -517,11 +629,25 @@ public class SheetPage : Page
 
     List<Tag> BuildTags() => TagBuilder.Build(_week, App.ColumnsFor(_week), App.Customers, App.Currency);
 
+    /// <summary>Credit tags carry the card info (Info 1-3), so they need the card info password. Without it, tags print without that info.</summary>
+    List<Tag> TagsWithCardGate(string action)
+    {
+        var tags = BuildTags();
+        bool hasCard = tags.Any(t => t.Section == Section.Credit && t.Payment.Any(p => !string.IsNullOrWhiteSpace(p)));
+        if (!hasCard || Security.UnlockCard(FindForm(), $"Credit tags show the card info (Info 1-3). Type the card info password to {action}.")) return tags;
+        if (Ask.Show(FindForm(), $"No password, so the card info can't be used.\n\n{action[..1].ToUpper() + action[1..]} without the card info?", "Card info",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return null;
+        foreach (var t in tags.Where(t => t.Section == Section.Credit)) for (int i = 0; i < t.Payment.Count; i++) t.Payment[i] = "";
+        return tags;
+    }
+
     void PrintTags()
     {
         if (_week == null) return;
+        if (FindFocusedGrid() is { IsCurrentCellInEditMode: true } eg) eg.EndEdit();
         if (!RunChecks("print the tags")) return;
-        var tags = BuildTags();
+        var tags = TagsWithCardGate("print the tags");
+        if (tags == null) return;
         // the week summary goes on the אחראי tag (never "Our cut")
         var marker = tags.LastOrDefault(t => t.IsResponsibleMarker);
         if (marker != null) marker.Summary.AddRange(TagBuilder.SummaryLines(_week, Calc.Summarize(_week, App.Garments, App.Db.GetBool("include_responsible")), App.Currency));
@@ -532,9 +658,11 @@ public class SheetPage : Page
     {
         if (_week == null) return;
         if (!RunChecks("save the tags")) return;
+        var tags = TagsWithCardGate("save the tags");
+        if (tags == null) return;
         using var dlg = new SaveFileDialog { Filter = "Text file|*.txt", FileName = "Generated Tags.txt", InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Desktop) };
         if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
-        File.WriteAllText(dlg.FileName, TagBuilder.ToText(BuildTags()), new System.Text.UTF8Encoding(false));
+        File.WriteAllText(dlg.FileName, TagBuilder.ToText(tags), new System.Text.UTF8Encoding(false));
         Toast.Show(FindForm(), "Tags saved");
     }
 
@@ -592,19 +720,19 @@ public class HeroCard : Control
         var g = e.Graphics;
         g.Clear(Parent?.BackColor ?? Theme.Bg);
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        var r = new RectangleF(1, 0, Width - 3, Height - 7);
-        Theme.Shadow(g, r, 14, 26, Theme.Accent);
-        using var path = Theme.Rounded(r, 14);
+        var r = new RectangleF(S(1f), 0, Width - S(3f), Height - S(7f));
+        Theme.Shadow(g, r, S(14f), 26, Theme.Accent);
+        using var path = Theme.Rounded(r, S(14f));
         using (var br = Theme.Gradient(r, Color.FromArgb(17, 64, 72), Theme.Accent, Color.FromArgb(8, 145, 178), 25f)) g.FillPath(br, path);
         g.SetClip(path);
-        using (var c1 = new SolidBrush(Color.FromArgb(28, 255, 255, 255))) g.FillEllipse(c1, r.Right - 110, r.Y - 50, 170, 170);
-        using (var c2 = new SolidBrush(Color.FromArgb(18, 255, 255, 255))) g.FillEllipse(c2, r.Right - 60, r.Bottom - 50, 110, 110);
+        using (var c1 = new SolidBrush(Color.FromArgb(28, 255, 255, 255))) g.FillEllipse(c1, r.Right - S(110f), r.Y - S(50f), S(170f), S(170f));
+        using (var c2 = new SolidBrush(Color.FromArgb(18, 255, 255, 255))) g.FillEllipse(c2, r.Right - S(60f), r.Bottom - S(50f), S(110f), S(110f));
         g.ResetClip();
         var soft = Color.FromArgb(207, 241, 248);
-        TextRenderer.DrawText(g, "TOTAL TAKEN IN", CapFont, new Point(18, 14), soft);
-        TextRenderer.DrawText(g, App.Money(Math.Round(_shownTotal, 2)), BigFont, new Point(14, 30), Color.White);
-        var strip = new RectangleF(r.X + 12, r.Bottom - 36, r.Width - 24, 26);
-        using (var sp = Theme.Rounded(strip, 8))
+        TextRenderer.DrawText(g, "TOTAL TAKEN IN", CapFont, Pt(18, 14), soft);
+        TextRenderer.DrawText(g, App.Money(Math.Round(_shownTotal, 2)), BigFont, Pt(14, 30), Color.White);
+        var strip = new RectangleF(r.X + S(12f), r.Bottom - S(36f), r.Width - S(24f), S(26f));
+        using (var sp = Theme.Rounded(strip, S(8f)))
         using (var sb = new SolidBrush(Color.FromArgb(38, 255, 255, 255))) g.FillPath(sb, sp);
         var text = _total == 0 && _orders == 0 ? "No orders yet. Type the first one in Credit or Cash."
             : $"{_orders} {(_orders == 1 ? "order" : "orders")}  ·  {_pieces} {(_pieces == 1 ? "piece" : "pieces")}";
@@ -615,7 +743,8 @@ public class HeroCard : Control
 /// <summary>The panel that slides out from the right of the sheet: a soft edge shadow, a header with a close button, and scrolling content.</summary>
 public class WeekPanel : Panel
 {
-    public const int PanelWidth = 360, InnerWidth = PanelWidth - 56;
+    public static int PanelWidth => S(360);
+    public static int InnerWidth => PanelWidth - S(56);
     public FlowLayoutPanel Content { get; }
     public event Action CloseRequested;
     static readonly Font TitleFont = new(Theme.FontName, 13f, FontStyle.Bold);
@@ -625,15 +754,15 @@ public class WeekPanel : Panel
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         Width = PanelWidth;
         BackColor = Theme.Bg;
-        Padding = new Padding(16, 58, 6, 0);
+        Padding = Pad(16, 58, 6, 0);
         Content = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true,
-            BackColor = Theme.Bg, Padding = new Padding(8, 0, 8, 12),
+            BackColor = Theme.Bg, Padding = Pad(8, 0, 8, 12),
         };
         Controls.Add(Content);
         var close = Theme.Tool("close", null, (s, e) => CloseRequested?.Invoke(), "Close  (Esc)");
-        close.Location = new Point(PanelWidth - 52, 10);
+        close.Location = new Point(PanelWidth - S(52), S(10));
         close.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         Controls.Add(close);
         close.BringToFront();
@@ -644,7 +773,7 @@ public class WeekPanel : Panel
 
     public static Label Caption(string text, int top) => new()
     {
-        Text = text.ToUpperInvariant(), Font = Theme.Caption, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(2, top, 0, 6),
+        Text = text.ToUpperInvariant(), Font = Theme.Caption, ForeColor = Theme.Muted, AutoSize = true, Margin = Pad(2, top, 0, 6),
     };
 
     protected override void OnPaint(PaintEventArgs e)
@@ -653,11 +782,11 @@ public class WeekPanel : Panel
         g.Clear(Theme.Bg);
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         // soft shadow along the left edge so the panel reads as a layer over the sheet
-        using (var sh = new System.Drawing.Drawing2D.LinearGradientBrush(new Rectangle(0, 0, 10, Height), Color.FromArgb(40, 12, 30, 40), Color.FromArgb(0, 12, 30, 40), 0f))
-            g.FillRectangle(sh, 0, 0, 10, Height);
+        using (var sh = new System.Drawing.Drawing2D.LinearGradientBrush(new Rectangle(0, 0, S(10), Math.Max(1, Height)), Color.FromArgb(40, 12, 30, 40), Color.FromArgb(0, 12, 30, 40), 0f))
+            g.FillRectangle(sh, 0, 0, S(10), Height);
         using (var edge = new Pen(Theme.Border)) g.DrawLine(edge, 0, 0, 0, Height);
-        TextRenderer.DrawText(g, "Week", TitleFont, new Point(24, 16), Theme.Text);
-        TextRenderer.DrawText(g, "details, totals and notes", Theme.Small, new Point(24 + TextRenderer.MeasureText("Week", TitleFont).Width, 21), Theme.Muted);
+        TextRenderer.DrawText(g, "Week", TitleFont, Pt(24, 16), Theme.Text);
+        TextRenderer.DrawText(g, "details, totals and notes", Theme.Small, new Point(S(24) + TextRenderer.MeasureText("Week", TitleFont).Width, S(21)), Theme.Muted);
     }
 }
 

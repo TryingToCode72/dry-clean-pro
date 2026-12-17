@@ -231,12 +231,27 @@ public static class SheetExport
         ws.Column(hc + 1).Width = 13;
     }
 
-    /// <summary>Everything in one workbook: a Totals sheet per period, a sheet per week, and the price list.</summary>
-    public static void ExportWorkbook(Db db, string path)
+    /// <summary>What goes into an exported workbook. Null lists mean "all".</summary>
+    public class WorkbookOptions
     {
+        public ISet<long> WeekIds { get; set; }
+        public ISet<long> PeriodIds { get; set; }
+        public bool Prices { get; set; } = true;
+        public bool Customers { get; set; } = true;
+        /// <summary>Include the Info 1-3 (card) fields of the customers.</summary>
+        public bool CardInfo { get; set; } = true;
+    }
+
+    /// <summary>Everything in one workbook (or the parts chosen in options): a Totals sheet per period, a sheet per week, the price list and the customers.</summary>
+    public static void ExportWorkbook(Db db, string path, WorkbookOptions options = null)
+    {
+        options ??= new WorkbookOptions();
         var garments = db.Garments();
         var weeks = db.AllWeeks();
         var periods = db.Periods();
+        // Totals sheets are worked out from every week, so a period is right even when its week sheets are left out.
+        var weekSheets = options.WeekIds == null ? weeks : weeks.Where(w => options.WeekIds.Contains(w.Id)).ToList();
+        var periodSheets = options.PeriodIds == null ? periods : periods.Where(p => options.PeriodIds.Contains(p.Id)).ToList();
         bool incResp = db.GetBool("include_responsible");
         decimal cut = db.GetDecimal("cut_percent");
         decimal historic = db.GetDecimal("historic_received");
@@ -250,12 +265,19 @@ public static class SheetExport
             while (!used.Add(n)) n = $"{b[..Math.Min(b.Length, 27)]} ({k++})";
             return n;
         }
-        foreach (var p in periods)
+        foreach (var p in periodSheets)
             WriteTotals(wb.Worksheets.Add(Unique(p.Name.StartsWith("Totals") ? p.Name : "Totals " + p.Name)), p, weeks, garments, cut, historic, db.GetDecimal("we_paid"),
                 periods.Where(x => x.ToWeek <= p.ToWeek).Sum(x => x.Received ?? 0));
-        foreach (var w in weeks)
+        foreach (var w in weekSheets)
             WriteWeek(wb.Worksheets.Add(Unique(SheetName(w, periods))), w, garments, incResp);
-        var ps = wb.Worksheets.Add(Unique("Prices"));
+        if (options.Prices) WritePrices(wb.Worksheets.Add(Unique("Prices")), garments);
+        if (options.Customers) WritePersonalInfo(wb.Worksheets.Add(Unique("Personal Info Main")), db.Customers(), options.CardInfo);
+        if (wb.Worksheets.Count == 0) wb.Worksheets.Add("Empty");
+        wb.SaveAs(path);
+    }
+
+    static void WritePrices(IXLWorksheet ps, IReadOnlyList<Garment> garments)
+    {
         ps.Cell(1, 1).Value = "Item"; ps.Cell(1, 2).Value = "Credit price"; ps.Cell(1, 3).Value = "Cash price";
         ps.Cell(1, 4).Value = "Hebrew (1)"; ps.Cell(1, 5).Value = "Hebrew (2+)"; ps.Cell(1, 6).Value = "Main column";
         ps.Range(1, 1, 1, 6).Style.Font.Bold = true;
@@ -267,20 +289,18 @@ public static class SheetExport
             r++;
         }
         ps.Columns().AdjustToContents();
-        WritePersonalInfo(wb.Worksheets.Add(Unique("Personal Info Main")), db.Customers());
-        if (wb.Worksheets.Count == 0) wb.Worksheets.Add("Empty");
-        wb.SaveAs(path);
     }
 
     /// <summary>Customers in the same layout as "Personal Info Main.csv": row N is customer ID N
     /// (English name, Info 1, Info 2, Info 3, phone, Hebrew name, notes), so gaps in IDs are blank rows.</summary>
-    public static void WritePersonalInfo(IXLWorksheet ws, IReadOnlyDictionary<long, Customer> customers)
+    public static void WritePersonalInfo(IXLWorksheet ws, IReadOnlyDictionary<long, Customer> customers, bool cardInfo = true)
     {
         long max = customers.Count == 0 ? 0 : customers.Keys.Max();
         for (long id = 1; id <= max; id++)
         {
             if (!customers.TryGetValue(id, out var c)) continue;
-            var v = new[] { c.NameEn, c.Pay1, c.Pay2, c.Pay3, c.Phone, c.NameHe, c.Notes };
+            var v = cardInfo ? new[] { c.NameEn, c.Pay1, c.Pay2, c.Pay3, c.Phone, c.NameHe, c.Notes }
+                             : new[] { c.NameEn, "", "", "", c.Phone, c.NameHe, c.Notes };
             for (int k = 0; k < v.Length; k++) if (!string.IsNullOrEmpty(v[k])) ws.Cell((int)id, k + 1).SetValue(v[k]);
         }
         ws.Columns(1, 7).Width = 18;

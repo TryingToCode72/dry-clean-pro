@@ -19,36 +19,36 @@ public class CustomersPage : Page
 
     public CustomersPage()
     {
-        var bar = new Panel { Dock = DockStyle.Top, Height = 56, BackColor = Theme.Bg };
-        var left = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false, BackColor = Theme.Bg, Padding = new Padding(0, 2, 0, 0) };
-        var right = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, BackColor = Theme.Bg, Padding = new Padding(0, 2, 0, 0) };
+        var bar = new Panel { Dock = DockStyle.Top, Height = S(56), BackColor = Theme.Bg };
+        var left = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false, BackColor = Theme.Bg, Padding = Pad(0, 2, 0, 0) };
+        var right = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, BackColor = Theme.Bg, Padding = Pad(0, 2, 0, 0) };
         _search = Theme.TextBox("Search ID, name or phone"); _search.Font = Theme.Body; _search.AccessibleName = "Search customers";
-        var searchBox = Theme.Box(_search, 320); searchBox.IconName = "search"; searchBox.Margin = new Padding(0, 1, 18, 0);
-        _showInfo = new Toggle { Margin = new Padding(0, 7, 8, 0), AccessibleName = "Show and edit the info fields" };
-        var infoText = Theme.Label("Show info fields", Theme.Body, Theme.Text); infoText.Margin = new Padding(0, 10, 0, 0);
+        var searchBox = Theme.Box(_search, S(320)); searchBox.IconName = "search"; searchBox.Margin = Pad(0, 1, 18, 0);
+        _showInfo = new Toggle { Margin = Pad(0, 7, 8, 0), AccessibleName = "Show and edit the card info fields (needs the card password)" };
+        var infoText = Theme.Label("Show card info", Theme.Body, Theme.Text); infoText.Margin = Pad(0, 12, 0, 0);
         infoText.Click += (s, e) => _showInfo.Checked = !_showInfo.Checked; infoText.Cursor = Cursors.Hand;
         left.Controls.AddRange(new Control[] { searchBox, _showInfo, infoText });
-        var add = Theme.Primary("New customer", (s, e) => AddCustomer()); add.IconName = "plus"; add.IconColor = Color.White; add.Width = 158; add.Height = 40;
+        var add = Theme.Primary("New customer", (s, e) => AddCustomer()); add.IconName = "plus"; add.IconColor = Color.White; add.Width = S(158); add.Height = S(40);
         FlatButton imp = null, exp = null;
         imp = Theme.Tool("import", "Import", (s, e) => Menus.Pop(imp, new[]
         {
             new Menus.Item("Personal Info Main.csv…", "text", null, ImportCsv),
-            new Menus.Item("From a workbook (all sheets)…", "table", null, () => { if (WorkbookIO.Import(FindForm())) Fill(); }),
+            new Menus.Item("From a workbook (choose what)…", "table", null, () => { if (WorkbookIO.Import(FindForm())) Fill(); }),
         }), drop: true);
         exp = Theme.Tool("export", "Export", (s, e) => Menus.Pop(exp, new[]
         {
             new Menus.Item("Personal Info Main.csv…", "text", null, ExportCsv),
-            new Menus.Item("Everything (one workbook)…", "table", null, () => WorkbookIO.Export(FindForm())),
+            new Menus.Item("Workbook (choose what)…", "table", null, () => WorkbookIO.Export(FindForm())),
         }), drop: true);
-        add.Margin = new Padding(0, -1, 0, 0); imp.Margin = new Padding(0, 0, 8, 0); exp.Margin = new Padding(0, 0, 12, 0);
+        add.Margin = Pad(0, -1, 0, 0); imp.Margin = Pad(0, 0, 8, 0); exp.Margin = Pad(0, 0, 12, 0);
         right.Controls.AddRange(new Control[] { imp, exp, add });
         bar.Controls.Add(left); bar.Controls.Add(right);
 
-        var card = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(6, 8, 7, 14) };
+        var card = new CardPanel { Dock = DockStyle.Fill, Padding = Pad(6, 8, 7, 14) };
         _grid = new SheetGrid { Dock = DockStyle.Fill, ScrollBars = ScrollBars.Both, FooterRows = 0 };
         void Col(string h, int w, bool fill = false)
         {
-            var c = new DataGridViewTextBoxColumn { HeaderText = h, Width = w, SortMode = DataGridViewColumnSortMode.NotSortable };
+            var c = new DataGridViewTextBoxColumn { HeaderText = h, Width = S(w), SortMode = DataGridViewColumnSortMode.NotSortable };
             if (fill) c.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
             _grid.Columns.Add(c);
         }
@@ -62,13 +62,23 @@ public class CustomersPage : Page
         _empty.BringToFront();
 
         _count = Theme.Label("", Theme.Small, Theme.Muted);
-        _count.Dock = DockStyle.Bottom; _count.AutoSize = false; _count.Height = 26;
+        _count.Dock = DockStyle.Bottom; _count.AutoSize = false; _count.Height = S(26);
         Controls.Add(card);
         Controls.Add(_count);
         Controls.Add(bar);
 
         _search.TextChanged += (s, e) => Fill();
-        _showInfo.CheckedChanged += (s, e) => { ApplyInfoVisibility(); Fill(); };
+        _showInfo.CheckedChanged += (s, e) =>
+        {
+            if (_showInfo.Checked && !Security.UnlockCard(FindForm(), "Enter the card info password to show Info 1-3."))
+            {
+                BeginInvoke(() => _showInfo.Checked = false);
+                return;
+            }
+            ApplyInfoVisibility(); Fill();
+        };
+        Security.CardLockChanged += CardLockChanged;
+        Disposed += (s, e) => Security.CardLockChanged -= CardLockChanged;
         _grid.SetCellText = SetCell;
         _grid.CellsChanged = rows => { foreach (var r in rows) Save(r); };
         _grid.CellBeginEdit += (s, e) => { if (IsInfo(e.ColumnIndex) && !_showInfo.Checked) e.Cancel = true; };
@@ -90,6 +100,14 @@ public class CustomersPage : Page
         };
         _grid.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete && e.Control) { DeleteSelected(); e.Handled = true; } };
         ApplyInfoVisibility();
+    }
+
+    // hide the card info again when the password window runs out or the app locks
+    void CardLockChanged()
+    {
+        if (IsDisposed || Security.CardUnlocked || !_showInfo.Checked) return;
+        if (_grid.IsCurrentCellInEditMode) _grid.CancelEdit();
+        _showInfo.Checked = false;
     }
 
     static bool IsInfo(int col) => col is (int)C.P1 or (int)C.P2 or (int)C.P3;
@@ -258,7 +276,8 @@ public class CustomersPage : Page
 
     void ExportCsv()
     {
-        if (Ask.Show(FindForm(), "The exported file contains the Info 1-3 fields as plain text. Keep it somewhere safe.\n\nContinue?",
+        if (!Security.UnlockCard(FindForm(), "The exported file has the card info (Info 1-3). Enter the card info password to export it.")) return;
+        if (Ask.Show(FindForm(), "The exported file contains the card info (Info 1-3) as plain text. Keep it somewhere safe.\n\nContinue?",
                 "Export customers", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
         using var dlg = new SaveFileDialog { Filter = "CSV file|*.csv", FileName = "Personal Info Main.csv" };
         if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;

@@ -90,7 +90,8 @@ public static class Theme
         var t = tint ?? Color.FromArgb(16, 42, 54);
         for (int i = 4; i >= 1; i--)
         {
-            using var path = Rounded(new RectangleF(r.X - i * 0.5f, r.Y + i, r.Width + i, r.Height + i * 0.6f), radius + i);
+            float d = i * Dpi.Scale;
+            using var path = Rounded(new RectangleF(r.X - d * 0.5f, r.Y + d, r.Width + d, r.Height + d * 0.6f), radius + d);
             using var b = new SolidBrush(Color.FromArgb(Math.Max(1, strength - i * 2), t));
             g.FillPath(b, path);
         }
@@ -112,9 +113,9 @@ public static class Theme
     public static FlatButton Tool(string icon, string text, EventHandler onClick = null, string tip = null, bool drop = false)
     {
         var b = Secondary(text ?? "", onClick);
-        b.IconName = icon; b.IconColor = Accent; b.DropArrow = drop; b.Height = 38;
+        b.IconName = icon; b.IconColor = Accent; b.DropArrow = drop; b.Height = S(38);
         int tw = string.IsNullOrEmpty(text) ? 0 : TextRenderer.MeasureText(text, BodyBold).Width;
-        b.Width = string.IsNullOrEmpty(text) ? 40 : tw + 18 + 8 + 30 + (drop ? 18 : 0);
+        b.Width = string.IsNullOrEmpty(text) ? S(40) : tw + S(18 + 8 + 30 + (drop ? 18 : 0));
         b.AccessibleName = tip ?? text;
         if (tip != null) Tip(b, tip);
         return b;
@@ -127,10 +128,10 @@ public static class Theme
         var b = new FlatButton
         {
             Text = text, BaseColor = back, HoverColor = hover, ForeColor = fore,
-            BorderColor = border ?? back, Font = BodyBold, Height = 38, AutoSize = false,
-            Cursor = Cursors.Hand, Margin = new Padding(0, 0, 8, 0),
+            BorderColor = border ?? back, Font = BodyBold, Height = S(38), AutoSize = false,
+            Cursor = Cursors.Hand, Margin = Pad(0, 0, 8, 0),
         };
-        b.Width = Math.Max(96, TextRenderer.MeasureText(text.Replace("&&", "&"), BodyBold).Width + 40);
+        b.Width = Math.Max(S(96), TextRenderer.MeasureText(text.Replace("&&", "&"), BodyBold).Width + S(40));
         if (onClick != null) b.Click += onClick;
         return b;
     }
@@ -143,7 +144,7 @@ public static class Theme
     public static Label FieldLabel(string text) => new()
     {
         Text = text.ToUpperInvariant(), Font = Caption, ForeColor = Muted,
-        AutoSize = true, Margin = new Padding(0, 8, 0, 3), BackColor = Color.Transparent,
+        AutoSize = true, Margin = Pad(0, 8, 0, 3), BackColor = Color.Transparent,
     };
 
     public static TextBox TextBox(string placeholder = "") => new()
@@ -166,13 +167,14 @@ public static class Theme
             var g = e.Graphics;
             var st = g.Save();
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            var box = new RectangleF(e.CellBounds.X + (e.CellBounds.Width - 20) / 2f, e.CellBounds.Y + (e.CellBounds.Height - 20) / 2f, 20, 20);
-            using (var path = Rounded(box, 6))
+            float bs = S(20f);
+            var box = new RectangleF(e.CellBounds.X + (e.CellBounds.Width - bs) / 2f, e.CellBounds.Y + (e.CellBounds.Height - bs) / 2f, bs, bs);
+            using (var path = Rounded(box, S(6f)))
             {
                 if (on) { using var b = Gradient(box, Accent, Accent2, angle: 45f); g.FillPath(b, path); }
-                else { using var b = new SolidBrush(Color.White); g.FillPath(b, path); using var p = new Pen(Color.FromArgb(188, 204, 212), 1.2f); g.DrawPath(p, path); }
+                else { using var b = new SolidBrush(Color.White); g.FillPath(b, path); using var p = new Pen(Color.FromArgb(188, 204, 212), S(1.2f)); g.DrawPath(p, path); }
             }
-            if (on) Icons.Draw(g, "check", RectangleF.Inflate(box, -3, -3), Color.White, 2.2f);
+            if (on) Icons.Draw(g, "check", RectangleF.Inflate(box, -S(3f), -S(3f)), Color.White, 2.2f);
             g.Restore(st);
             e.Handled = true;
         };
@@ -190,16 +192,16 @@ public static class Theme
         {
             BackColor = HeaderBg, ForeColor = Muted, Font = Caption,
             SelectionBackColor = HeaderBg, SelectionForeColor = Muted,
-            Padding = new Padding(8, 0, 6, 0), Alignment = DataGridViewContentAlignment.MiddleLeft,
+            Padding = Pad(8, 0, 6, 0), Alignment = DataGridViewContentAlignment.MiddleLeft,
         };
-        g.ColumnHeadersHeight = 40;
+        g.ColumnHeadersHeight = S(40);
         g.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
         g.DefaultCellStyle = new DataGridViewCellStyle
         {
             BackColor = Card, ForeColor = Text, Font = Body, SelectionBackColor = AccentLight,
-            SelectionForeColor = Text, Padding = new Padding(8, 0, 8, 0),
+            SelectionForeColor = Text, Padding = Pad(8, 0, 8, 0),
         };
-        g.RowTemplate.Height = 40;
+        g.RowTemplate.Height = S(40);
         g.RowHeadersVisible = false;
         g.AllowUserToResizeRows = false;
         g.AllowUserToAddRows = false;
@@ -274,7 +276,7 @@ public class FlatButton : Control
     public Color HoverColor { get; set; } = Theme.AccentDark;
     public Color BorderColor { get; set; } = Theme.Accent;
     public bool Gradient { get; set; }
-    public float Radius { get; set; } = 10;
+    public float Radius { get; set; } = S(10f);
     float _hot;
     bool _hover, _down;
 
@@ -310,9 +312,9 @@ public class FlatButton : Control
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        float lift = _down ? 0 : _hot * 1f;
+        float lift = _down ? 0 : _hot * S(1f);
         // primary buttons sit on a soft coloured glow that grows on hover
-        var r = Gradient ? new RectangleF(1, 1 - lift, Width - 2, Height - 5) : new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        var r = Gradient ? new RectangleF(1, 1 - lift, Width - 2, Height - S(5f)) : new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
         if (Gradient && Enabled)
             Theme.Shadow(g, r, Radius, (int)(14 + 14 * _hot), Theme.AccentBright);
         using var path = Theme.Rounded(r, Radius);
@@ -321,7 +323,7 @@ public class FlatButton : Control
             // inside a ButtonGroup: no frame of its own, just a soft tint on hover
             if (Enabled && (_hot > 0 || _down || Focused))
             {
-                using var hp = Theme.Rounded(RectangleF.Inflate(r, -3, -3), Radius - 3);
+                using var hp = Theme.Rounded(RectangleF.Inflate(r, -S(3f), -S(3f)), Radius - S(3f));
                 using var hb = new SolidBrush(Color.FromArgb((int)(255 * Math.Max(_hot, _down || Focused ? 1 : 0)), _down ? Theme.AccentSoft : Theme.AccentLight));
                 g.FillPath(hb, hp);
             }
@@ -353,7 +355,7 @@ public class FlatButton : Control
             g.DrawPath(p, path);
         }
         if (Focused && Gradient)
-            using (var p = new Pen(Color.FromArgb(160, 255, 255, 255), 1.5f)) g.DrawPath(p, Theme.Rounded(RectangleF.Inflate(r, -2, -2), Radius - 2));
+            using (var p = new Pen(Color.FromArgb(160, 255, 255, 255), S(1.5f))) g.DrawPath(p, Theme.Rounded(RectangleF.Inflate(r, -S(2f), -S(2f)), Radius - S(2f)));
         var tr = Rectangle.Round(r);
         var fg = Enabled ? (IconColor ?? ForeColor) : Gradient ? Color.White : DisabledInk;
         if (IconName == null && !DropArrow)
@@ -363,18 +365,18 @@ public class FlatButton : Control
             return;
         }
         // icon + text (+ chevron), centred as one group
-        const int ic = 18, gap = 8, chev = 12;
-        int tw = string.IsNullOrEmpty(Text) ? 0 : TextRenderer.MeasureText(Text, Font).Width - 6;
+        int ic = S(18), gap = S(8), chev = S(12);
+        int tw = string.IsNullOrEmpty(Text) ? 0 : TextRenderer.MeasureText(Text, Font).Width - S(6);
         int groupW = (IconName != null ? ic : 0) + (tw > 0 && IconName != null ? gap : 0) + tw + (DropArrow ? gap - 2 + chev : 0);
         float x = r.X + (r.Width - groupW) / 2f, cy = r.Y + r.Height / 2f;
         if (IconName != null) { Icons.Draw(g, IconName, new RectangleF(x, cy - ic / 2f, ic, ic), fg, 1.8f); x += ic + (tw > 0 ? gap : 0); }
         if (tw > 0)
         {
-            TextRenderer.DrawText(g, Text, Font, new Rectangle((int)x - 3, (int)r.Y, tw + 8, (int)r.Height), Enabled ? ForeColor : Gradient ? Color.White : DisabledInk,
+            TextRenderer.DrawText(g, Text, Font, new Rectangle((int)x - S(3), (int)r.Y, tw + S(8), (int)r.Height), Enabled ? ForeColor : Gradient ? Color.White : DisabledInk,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
             x += tw;
         }
-        if (DropArrow) Icons.Draw(g, "chevron", new RectangleF(x + gap - 2, cy - chev / 2f, chev, chev), Enabled ? Theme.Mix(ForeColor, Color.White, 0.25f) : Theme.Faint, 2f);
+        if (DropArrow) Icons.Draw(g, "chevron", new RectangleF(x + gap - S(2), cy - chev / 2f, chev, chev), Enabled ? Theme.Mix(ForeColor, Color.White, 0.25f) : Theme.Faint, 2f);
     }
 
     static readonly Color DisabledInk = Color.FromArgb(160, 178, 188);
@@ -390,16 +392,16 @@ public class FlatButton : Control
 /// <summary>White rounded card with a soft shadow.</summary>
 public class CardPanel : Panel
 {
-    public float Radius { get; set; } = 14;
+    public float Radius { get; set; } = S(14f);
     public CardPanel()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         BackColor = Theme.Card;
-        Padding = new Padding(20);
+        Padding = Pad(20);
     }
 
     /// <summary>The card itself, inside the control (the edges hold the shadow).</summary>
-    protected RectangleF Body => new(2.5f, 1.5f, Width - 5.5f, Height - 7f);
+    protected RectangleF Body => new(S(2.5f), S(1.5f), Width - S(5.5f), Height - S(7f));
 
     protected override void OnPaintBackground(PaintEventArgs e)
     {
@@ -422,17 +424,17 @@ public class StatTile : CardPanel
     string _target = "0";
     public StatTile(string caption, Color accent)
     {
-        Height = 118;
-        Padding = new Padding(20, 16, 20, 12);
+        Height = S(118);
+        Padding = Pad(20, 16, 20, 12);
         _caption = Theme.Label(caption.ToUpperInvariant(), Theme.Caption, Theme.Muted);
         _value = Theme.Label("0", Theme.Big);
         _sub = Theme.Label("", Theme.Small, Theme.Muted);
-        _caption.Location = new Point(22, 22);
-        _value.Location = new Point(18, 42);
-        _sub.Location = new Point(22, 86);
+        _caption.Location = Pt(22, 22);
+        _value.Location = Pt(18, 42);
+        _sub.Location = Pt(22, 86);
         _fullCaption = _caption.Text;
-        _caption.AutoSize = false; _caption.AutoEllipsis = true; _caption.Height = 16;
-        _sub.AutoSize = false; _sub.AutoEllipsis = true; _sub.Height = 20;
+        _caption.AutoSize = false; _caption.AutoEllipsis = true; _caption.Height = S(16);
+        _sub.AutoSize = false; _sub.AutoEllipsis = true; _sub.Height = S(20);
         Controls.AddRange(new Control[] { _caption, _value, _sub });
         AccentColor = accent;
     }
@@ -445,7 +447,7 @@ public class StatTile : CardPanel
     void FitText()
     {
         if (_caption == null) return;
-        _sub.Width = Math.Max(20, Width - 40);
+        _sub.Width = Math.Max(S(20), Width - S(40));
         int step = NeededStep();
         bool shortCap = NeedsShort();
         if (_row != null)
@@ -458,23 +460,23 @@ public class StatTile : CardPanel
         SetStep(step);
         SetCaption(shortCap);
     }
-    int CaptionRoom => Width - 22 - (IconName != null ? 66 : 44);
+    int CaptionRoom => Width - S(22) - S(IconName != null ? 66 : 44);
     bool NeedsShort() => ShortCaption != null && TextRenderer.MeasureText(_fullCaption, Theme.Caption).Width > CaptionRoom;
     void SetCaption(bool shortCap)
     {
         _caption.Text = shortCap && ShortCaption != null ? ShortCaption.ToUpperInvariant() : _fullCaption;
-        _caption.Width = Math.Max(20, CaptionRoom);
+        _caption.Width = Math.Max(S(20), CaptionRoom);
     }
     int NeededStep()
     {
-        int room = Width - 38;
+        int room = Width - S(38);
         for (int i = 0; i < ValueFonts.Length; i++) if (TextRenderer.MeasureText(_target ?? "", ValueFonts[i]).Width <= room) return i;
         return ValueFonts.Length - 1;
     }
     void SetStep(int i)
     {
         var font = ValueFonts[i];
-        if (_value.Font != font) { _value.Font = font; _value.Top = 42 + (int)((Theme.Big.Height - font.Height) * 0.6f); }
+        if (_value.Font != font) { _value.Font = font; _value.Top = S(42) + (int)((Theme.Big.Height - font.Height) * 0.6f); }
     }
     StatTile[] _row;
     /// <summary>Makes the tiles of one row always use the same figure size.</summary>
@@ -516,20 +518,20 @@ public class StatTile : CardPanel
         // gradient strip along the top, clipped to the card's rounded corners
         using var clip = Theme.Rounded(b, Radius);
         g.SetClip(clip);
-        using (var br = Theme.Gradient(new RectangleF(b.X, b.Y, b.Width, 4), AccentColor, Theme.Mix(AccentColor, Theme.Accent2, 0.6f), angle: 0f))
-            g.FillRectangle(br, b.X, b.Y, b.Width, 4);
+        using (var br = Theme.Gradient(new RectangleF(b.X, b.Y, b.Width, S(4f)), AccentColor, Theme.Mix(AccentColor, Theme.Accent2, 0.6f), angle: 0f))
+            g.FillRectangle(br, b.X, b.Y, b.Width, S(4f));
         g.ResetClip();
         if (IconName != null)
         {
             // line icon in a tinted circle, top right
-            var c = new RectangleF(b.Right - 52, b.Y + 16, 34, 34);
+            var c = new RectangleF(b.Right - S(52f), b.Y + S(16f), S(34f), S(34f));
             using (var halo = Theme.Gradient(c, Color.FromArgb(28, AccentColor), Color.FromArgb(56, AccentColor), angle: 45f)) g.FillEllipse(halo, c);
-            Icons.Draw(g, IconName, RectangleF.Inflate(c, -9, -9), AccentColor, 1.8f);
+            Icons.Draw(g, IconName, RectangleF.Inflate(c, -S(9f), -S(9f)), AccentColor, 1.8f);
         }
         else
         {
-            using (var dot = new SolidBrush(AccentColor)) g.FillEllipse(dot, b.Right - 30, b.Y + 18, 10, 10);
-            using (var halo = new SolidBrush(Color.FromArgb(40, AccentColor))) g.FillEllipse(halo, b.Right - 35, b.Y + 13, 20, 20);
+            using (var dot = new SolidBrush(AccentColor)) g.FillEllipse(dot, b.Right - S(30f), b.Y + S(18f), S(10f), S(10f));
+            using (var halo = new SolidBrush(Color.FromArgb(40, AccentColor))) g.FillEllipse(halo, b.Right - S(35f), b.Y + S(13f), S(20f), S(20f));
         }
     }
 }
@@ -549,18 +551,19 @@ public class InputBox : Panel
         input.BackColor = Color.White;
         Width = width;
         bool tall = input is TextBox { Multiline: true };
-        Height = tall ? Math.Max(54, input.Height + 14) : 36;
-        Padding = new Padding(10, 0, 8, 0);
-        input.Width = width - 20;
-        if (tall) { input.Location = new Point(10, 7); input.Height = Height - 14; }
-        else input.Location = new Point(10, (Height - input.PreferredSize.Height) / 2 + (input is TextBox ? 1 : 0));
+        Height = tall ? Math.Max(S(54), input.Height + S(14)) : Math.Max(S(36), input.PreferredSize.Height + S(10));
+        Padding = Pad(10, 0, 8, 0);
+        input.Width = width - S(20);
+        if (tall) { input.Location = Pt(10, 7); input.Height = Height - S(14); }
+        else input.Location = new Point(S(10), (Height - input.PreferredSize.Height) / 2 + (input is TextBox ? S(1) : 0));
         if (input is DateTimePicker dtp)
         {
             // hide the picker's own 3D border so only our rounded box shows
-            dtp.Location = new Point(6, (Height - dtp.Height) / 2);
-            dtp.Width = width - 12;
-            dtp.Region = new Region(new Rectangle(2, 2, dtp.Width - 4, dtp.Height - 4));
-            dtp.SizeChanged += (s, e) => dtp.Region = new Region(new Rectangle(2, 2, dtp.Width - 4, dtp.Height - 4));
+            dtp.Location = new Point(S(6), (Height - dtp.Height) / 2);
+            dtp.Width = width - S(12);
+            int e2 = S(2);
+            dtp.Region = new Region(new Rectangle(e2, e2, dtp.Width - 2 * e2, dtp.Height - 2 * e2));
+            dtp.SizeChanged += (s, e) => dtp.Region = new Region(new Rectangle(e2, e2, dtp.Width - 2 * e2, dtp.Height - 2 * e2));
         }
         input.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
         Controls.Add(input);
@@ -569,28 +572,31 @@ public class InputBox : Panel
         input.Leave += (s, e) => Glow(false);
     }
     public Control Input => _input;
+    /// <summary>Colour around the rounded corners when the box sits on something painted (not its parent's colour).</summary>
+    public Color? Surround { get; set; }
     string _icon;
     /// <summary>A line icon at the left of the box (e.g. "search"); the text moves right to make room.</summary>
     public string IconName
     {
         get => _icon;
-        set { if (_icon == null && value != null) { _input.Left += 24; _input.Width -= 24; } _icon = value; Invalidate(); }
+        set { if (_icon == null && value != null) { _input.Left += S(24); _input.Width -= S(24); } _icon = value; Invalidate(); }
     }
     void Glow(bool on) { float from = _focus; Anim.Run(this, 140, p => { _focus = from + ((on ? 1 : 0) - from) * p; if (!IsDisposed) Invalidate(); }); }
     protected override void OnClick(EventArgs e) { _input.Focus(); base.OnClick(e); }
     protected override void OnPaintBackground(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(Parent?.BackColor ?? Theme.Bg);
+        g.Clear(Surround ?? Parent?.BackColor ?? Theme.Bg);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        var r = new RectangleF(1.5f, 1.5f, Width - 3.5f, Height - 3.5f);
+        float e1 = S(1.5f);
+        var r = new RectangleF(e1, e1, Width - 2 * e1 - 0.5f, Height - 2 * e1 - 0.5f);
         if (_focus > 0)
-            using (var ring = Theme.Rounded(RectangleF.Inflate(r, 1.2f, 1.2f), 10))
-            using (var p = new Pen(Color.FromArgb((int)(80 * _focus), Theme.AccentBright), 3f)) g.DrawPath(p, ring);
-        using var path = Theme.Rounded(r, 9);
+            using (var ring = Theme.Rounded(RectangleF.Inflate(r, S(1.2f), S(1.2f)), S(10f)))
+            using (var p = new Pen(Color.FromArgb((int)(80 * _focus), Theme.AccentBright), S(3f))) g.DrawPath(p, ring);
+        using var path = Theme.Rounded(r, S(9f));
         using (var b = new SolidBrush(Color.White)) g.FillPath(b, path);
-        using (var p = new Pen(Theme.Mix(Theme.Border, Theme.Accent, _focus), 1f)) g.DrawPath(p, path);
-        if (_icon != null) Icons.Draw(g, _icon, new RectangleF(11, (Height - 18) / 2f, 18, 18), Theme.Mix(Theme.Muted, Theme.Accent, _focus), 1.8f);
+        using (var p = new Pen(Theme.Mix(Theme.Border, Theme.Accent, _focus), Math.Max(1f, S(1f)))) g.DrawPath(p, path);
+        if (_icon != null) Icons.Draw(g, _icon, new RectangleF(S(11f), (Height - S(18f)) / 2f, S(18f), S(18f)), Theme.Mix(Theme.Muted, Theme.Accent, _focus), 1.8f);
     }
 }
 
@@ -607,8 +613,12 @@ public class Page : UserControl
         BackColor = Theme.Bg;
         Font = Theme.Body;
         DoubleBuffered = true;
-        Padding = new Padding(28, 8, 28, 24);
+        Padding = Pad(28, 8, 28, 24);
+        AutoScaleMode = AutoScaleMode.None;   // sizes are scaled by the app itself (see Dpi)
     }
+
+    /// <summary>Runs a page command from a keyboard shortcut (see Shortcuts). Returns true when the page handled it.</summary>
+    public virtual bool RunCommand(string id) => false;
 
     protected static FlowLayoutPanel Row(params Control[] controls)
     {
@@ -638,14 +648,14 @@ public class EmptyState : Control
         var g = e.Graphics;
         g.Clear(BackColor);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        float cx = Width / 2f, cy = Height / 2f - 40;
-        var circle = new RectangleF(cx - 36, cy - 36, 72, 72);
+        float cx = Width / 2f, cy = Height / 2f - S(40f);
+        var circle = new RectangleF(cx - S(36f), cy - S(36f), S(72f), S(72f));
         using (var b = Theme.Gradient(circle, Theme.AccentLight, Theme.AccentSoft, angle: 45f)) g.FillEllipse(b, circle);
-        Icons.Draw(g, _icon, RectangleF.Inflate(circle, -20, -20), Theme.Accent, 2f);
-        var tr = new Rectangle(0, (int)(cy + 48), Width, 28);
+        Icons.Draw(g, _icon, RectangleF.Inflate(circle, -S(20f), -S(20f)), Theme.Accent, 2f);
+        var tr = new Rectangle(0, (int)(cy + S(48f)), Width, S(28));
         TextRenderer.DrawText(g, _title, TitleFont, tr, Theme.Text, TextFormatFlags.HorizontalCenter);
-        int tw = Math.Min(520, Width - 40);
-        var br = new Rectangle((Width - tw) / 2, (int)(cy + 80), tw, 66);
+        int tw = Math.Min(S(520), Width - S(40));
+        var br = new Rectangle((Width - tw) / 2, (int)(cy + S(80f)), tw, S(66));
         TextRenderer.DrawText(g, _text, Theme.Body, br, Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak);
     }
 }
@@ -661,12 +671,12 @@ public class ButtonGroup : Panel
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         BackColor = Color.White;
-        Height = 38;
-        Margin = new Padding(0, 0, 8, 0);
+        Height = S(38);
+        Margin = Pad(0, 0, 8, 0);
         int x = 1;
         foreach (var c in items)
         {
-            if (c is FlatButton b) { b.Bare = true; b.Radius = 9; b.Margin = new Padding(0); }
+            if (c is FlatButton b) { b.Bare = true; b.Radius = S(9f); b.Margin = new Padding(0); }
             if (c is Label l) { l.BackColor = Color.White; l.AutoSize = false; l.TextAlign = ContentAlignment.MiddleCenter; }
             c.Location = new Point(x, 1);
             c.Height = Height - 2;
@@ -682,11 +692,11 @@ public class ButtonGroup : Panel
         g.Clear(Parent?.BackColor ?? Theme.Bg);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        using var path = Theme.Rounded(r, 10);
+        using var path = Theme.Rounded(r, S(10f));
         using (var b = new SolidBrush(Color.White)) g.FillPath(b, path);
         g.SmoothingMode = SmoothingMode.None;
         using (var p = new Pen(Theme.GridLine))
-            for (int i = 0; i < Controls.Count - 1; i++) { int dx = Controls[i].Right; g.DrawLine(p, dx, 8, dx, Height - 9); }
+            for (int i = 0; i < Controls.Count - 1; i++) { int dx = Controls[i].Right; g.DrawLine(p, dx, S(8), dx, Height - S(9)); }
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using (var p = new Pen(Theme.Border)) g.DrawPath(p, path);
     }
@@ -701,7 +711,7 @@ public class Toggle : Control
     public Toggle()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
-        Size = new Size(44, 24);
+        Size = Sz(44, 24);
         Cursor = Cursors.Hand;
         TabStop = true;
     }
@@ -726,15 +736,16 @@ public class Toggle : Control
         var g = e.Graphics;
         g.Clear(Parent?.BackColor ?? Color.White);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        var track = new RectangleF(2, 2, Width - 4, Height - 4);
+        float m = S(2f);
+        var track = new RectangleF(m, m, Width - 2 * m, Height - 2 * m);
         if (Focused)
-            using (var ring = Theme.Rounded(RectangleF.Inflate(track, 1.5f, 1.5f), track.Height / 2 + 1.5f))
-            using (var p = new Pen(Color.FromArgb(90, Theme.AccentBright), 2.5f)) g.DrawPath(p, ring);
+            using (var ring = Theme.Rounded(RectangleF.Inflate(track, S(1.5f), S(1.5f)), track.Height / 2 + S(1.5f)))
+            using (var p = new Pen(Color.FromArgb(90, Theme.AccentBright), S(2.5f))) g.DrawPath(p, ring);
         using (var path = Theme.Rounded(track, track.Height / 2))
         using (var b = new SolidBrush(Theme.Mix(Color.FromArgb(203, 215, 222), Theme.Accent, _t))) g.FillPath(b, path);
-        float d = track.Height - 4, x = track.X + 2 + _t * (track.Width - d - 4);
-        using (var sh = new SolidBrush(Color.FromArgb(40, 0, 0, 0))) g.FillEllipse(sh, x, track.Y + 3, d, d);
-        using (var k = new SolidBrush(Color.White)) g.FillEllipse(k, x, track.Y + 2, d, d);
+        float d = track.Height - 2 * m, x = track.X + m + _t * (track.Width - d - 2 * m);
+        using (var sh = new SolidBrush(Color.FromArgb(40, 0, 0, 0))) g.FillEllipse(sh, x, track.Y + m * 1.5f, d, d);
+        using (var k = new SolidBrush(Color.White)) g.FillEllipse(k, x, track.Y + m, d, d);
     }
 }
 
@@ -747,7 +758,7 @@ public class Callout : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         _icon = icon; _tone = tone; Text = text; Width = width; Font = Theme.Small;
-        Height = TextRenderer.MeasureText(text, Font, new Size(width - 52, 0), TextFormatFlags.WordBreak).Height + 22;
+        Height = TextRenderer.MeasureText(text, Font, new Size(width - S(52), 0), TextFormatFlags.WordBreak).Height + S(22);
         AccessibleName = text;
     }
     protected override void OnResize(EventArgs e)
@@ -755,7 +766,7 @@ public class Callout : Control
         base.OnResize(e);
         if (Dock == DockStyle.Fill || Dock == DockStyle.None)
         {
-            int h = TextRenderer.MeasureText(Text, Font, new Size(Math.Max(60, Width - 52), 0), TextFormatFlags.WordBreak).Height + 22;
+            int h = TextRenderer.MeasureText(Text, Font, new Size(Math.Max(S(60), Width - S(52)), 0), TextFormatFlags.WordBreak).Height + S(22);
             if (Dock == DockStyle.None) Height = h;
             else if (Parent != null && Parent.Height != h + Parent.Padding.Vertical) Parent.Height = h + Parent.Padding.Vertical;
         }
@@ -767,13 +778,13 @@ public class Callout : Control
         g.Clear(Parent?.BackColor ?? Color.White);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        using (var path = Theme.Rounded(r, 9))
+        using (var path = Theme.Rounded(r, S(9f)))
         {
             using (var b = new SolidBrush(Theme.Mix(Color.White, _tone, 0.07f))) g.FillPath(b, path);
             using (var p = new Pen(Theme.Mix(Color.White, _tone, 0.25f))) g.DrawPath(p, path);
         }
-        Icons.Draw(g, _icon, new RectangleF(12, 11, 18, 18), _tone, 1.8f);
-        TextRenderer.DrawText(g, Text, Font, new Rectangle(40, 11, Width - 52, Height - 18), Theme.Mix(_tone, Theme.Text, 0.35f), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+        Icons.Draw(g, _icon, RcF(12, 11, 18, 18), _tone, 1.8f);
+        TextRenderer.DrawText(g, Text, Font, new Rectangle(S(40), S(11), Width - S(52), Height - S(18)), Theme.Mix(_tone, Theme.Text, 0.35f), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
     }
 }
 
@@ -793,23 +804,23 @@ public class KeyHints : Control
         int x = 0, y = 0;
         foreach (var (key, what) in _items)
         {
-            int kw = TextRenderer.MeasureText(key, Theme.Caption).Width + 8, ww = TextRenderer.MeasureText(what, Font).Width;
-            if (x > 0 && x + kw + ww + 6 > Width) { x = 0; y += 28; }
+            int kw = TextRenderer.MeasureText(key, Theme.Caption).Width + S(8), ww = TextRenderer.MeasureText(what, Font).Width;
+            if (x > 0 && x + kw + ww + S(6) > Width) { x = 0; y += S(28); }
             if (g != null)
             {
-                var chip = new RectangleF(x + 0.5f, y + 2.5f, kw, 20);
-                using (var path = Theme.Rounded(chip, 5))
+                var chip = new RectangleF(x + 0.5f, y + S(2.5f), kw, S(20f));
+                using (var path = Theme.Rounded(chip, S(5f)))
                 {
                     using (var b = new SolidBrush(Theme.HeaderBg)) g.FillPath(b, path);
                     using (var p = new Pen(Theme.Border)) g.DrawPath(p, path);
-                    using (var p = new Pen(Theme.Border, 2)) g.DrawLine(p, chip.X + 4, chip.Bottom, chip.Right - 4, chip.Bottom);
+                    using (var p = new Pen(Theme.Border, S(2f))) g.DrawLine(p, chip.X + S(4f), chip.Bottom, chip.Right - S(4f), chip.Bottom);
                 }
                 TextRenderer.DrawText(g, key, Theme.Caption, Rectangle.Round(chip), Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-                TextRenderer.DrawText(g, what, Font, new Point(x + kw + 5, y + 5), Theme.Muted, TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, what, Font, new Point(x + kw + S(5), y + S(5)), Theme.Muted, TextFormatFlags.NoPrefix);
             }
-            x += kw + ww + 16;
+            x += kw + ww + S(16);
         }
-        return y + 26;
+        return y + S(26);
     }
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -841,7 +852,7 @@ public sealed class ColumnFitter
         _need.Clear();
         foreach (DataGridViewColumn c in _g.Columns)
         {
-            int w = TextRenderer.MeasureText(c.HeaderText, Theme.Caption).Width + 22;
+            int w = TextRenderer.MeasureText(c.HeaderText, Theme.Caption).Width + S(22);
             int n = 0;
             foreach (DataGridViewRow r in _g.Rows)
             {
@@ -849,7 +860,7 @@ public sealed class ColumnFitter
                 var cell = r.Cells[c.Index];
                 var text = cell.FormattedValue?.ToString();
                 if (string.IsNullOrEmpty(text) || cell is DataGridViewCheckBoxCell) continue;
-                w = Math.Max(w, TextRenderer.MeasureText(text, cell.InheritedStyle.Font ?? Theme.Body).Width + 22);
+                w = Math.Max(w, TextRenderer.MeasureText(text, cell.InheritedStyle.Font ?? Theme.Body).Width + S(22));
             }
             _need[c] = w;
         }
@@ -863,14 +874,22 @@ public sealed class ColumnFitter
         {
             int room = _g.ClientSize.Width - (_g.RowHeadersVisible ? _g.RowHeadersWidth : 0) - SystemInformation.VerticalScrollBarWidth - 2;
             foreach (var name in _drop) if (_g.Columns[name] is { } c) c.Visible = true;
-            int total = _g.Columns.Cast<DataGridViewColumn>().Where(c => c.Visible).Sum(c => _need.GetValueOrDefault(c, 40));
+            int total = _g.Columns.Cast<DataGridViewColumn>().Where(c => c.Visible).Sum(c => _need.GetValueOrDefault(c, S(40)));
             foreach (var name in _drop)
             {
                 if (total <= room) break;
-                if (_g.Columns[name] is { Visible: true } c) { c.Visible = false; total -= _need.GetValueOrDefault(c, 40); }
+                if (_g.Columns[name] is { Visible: true } c) { c.Visible = false; total -= _need.GetValueOrDefault(c, S(40)); }
             }
-            foreach (DataGridViewColumn c in _g.Columns) c.MinimumWidth = Math.Max(20, _need.GetValueOrDefault(c, 40));
+            foreach (DataGridViewColumn c in _g.Columns) c.MinimumWidth = Math.Max(S(20), _need.GetValueOrDefault(c, S(40)));
         }
         finally { _busy = false; }
     }
+}
+
+/// <summary>A scrolling panel that doesn't jump when something inside it is clicked (WinForms scrolls the clicked control's top into view).</summary>
+public class SteadyScrollPanel : Panel
+{
+    // a click keeps the page still; Tab still brings the next field into view
+    protected override Point ScrollToControl(Control activeControl) =>
+        MouseButtons != MouseButtons.None ? DisplayRectangle.Location : base.ScrollToControl(activeControl);
 }

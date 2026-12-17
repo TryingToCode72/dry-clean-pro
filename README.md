@@ -4,24 +4,30 @@ A Windows program for the weekly dry cleaning sheet. It covers typing in the wee
 
 ## Download
 
-Every push to `main` builds the program on GitHub. Open the **Actions** tab, pick the latest run and download **BestCleanManager-exe**. Push a tag such as `v1.0.0` and the exe is also attached to a Release.
+Every push to `main` builds the program on GitHub. Open the **Actions** tab, pick the latest run and download **BestCleanManager-exe**. Push a tag such as `v1.2.0` and the exe is also attached to a Release.
 
 It is one file, `DryCleanPro.exe`, so nothing needs installing. The first time you run it, Windows SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
 
 ## What it does
 
-- **Weekly sheet (F2).** Works like the Excel sheet. It has a Credit section, a Cash section and the אחראי line, with Suits, Jackets, Shirts, Pants, Ties and the extras (tallit, tzitzit, sweater, beck/coat, vest).
+- **PIN.** The app opens with a PIN screen (chosen the first time you run it). It locks again after some minutes without use (Settings > Security, default 15) or with Ctrl+9.
+- **Weekly sheet (Ctrl+1).** Works like Excel: column letters and row numbers, a formula bar, a fill handle, Ctrl+D / Ctrl+R fill, Average / Count / Sum of the selection, and columns you can widen by dragging. It has a Credit section and a Cash section with Suits, Jackets, Shirts, Pants, Ties and the extras.
   - Enter moves down and Tab moves right. Delete clears a cell, and Ctrl+V pastes a block copied from Excel.
-  - Typing a credit ID fills in the name from the customer list. The "On file" column shows whose ID it is.
+  - Typing a name on a Credit line finds the customer and fills in the ID. Typing an ID fills in the name.
   - Price is calculated from the counts. You can type over it, and a typed price is shaded orange.
-  - The sheet shows Totals, Multiplier and Discrepancy, then justified discrepancy, sum, Total and Our cut (22%), like the sheet.
-  - The אחראי line is not counted in the totals, the same as the sheets. You can change this in Settings.
-  - Everything saves as you type.
-- **Tags.** "Check & print tags" first runs the same checks `v3.py` does: missing IDs, an ID that doesn't match the name, no pieces, and a price typed by hand. It then prints one tag per order on an A4 sheet to cut out, or on label paper. "Save tags as text file" writes exactly what `v3.py` writes.
+  - The אחראי line sits in its own panel beside the sheet, with a notes box. The toolbar button shows or hides it.
+  - Everything saves as you type. Ctrl+Z / Ctrl+Y undo and redo.
+- **Tags.** "Check and print tags" first runs the same checks `v3.py` does. Credit tags with card info (Info 1-3) ask for the card info password first.
 - **Week summary.** Prints the week like the sheet, with the totals box.
-- **Customers (F3).** Holds the Personal Info list, where the ID is the line number, as in `Personal Info Main.csv`. You can import that CSV directly. The three info fields are hidden unless you tick "Show / edit info fields".
-- **Books (F5).** Shows every week's totals and the settlement periods (like the "Totals 1-4" sheets) with what Best Clean paid, plus the Historic block (received, we paid, profit, gain, total gain). "Import from Excel / CSV" reads your existing Best Clean Main workbook. "Export all to Excel" writes it back out in the same layout, with formulas.
-- **Price list / Settings.** Set prices and Hebrew tag names, the cut %, tag layout, printers and backups.
+- **Customers (Ctrl+2).** The Personal Info list, where the ID is the line number, as in `Personal Info Main.csv`. Card info (Info 1-3) is hidden until the card info password is typed.
+- **Books (Ctrl+3).** Every week's totals and the settlement periods, plus the Historic block.
+- **Import / export.** One Excel workbook in the Best Clean Main layout. Both ask what to include: which weeks, which Totals sheets, the price list, the customers and (export only) the card info.
+- **Price list (Ctrl+4).** A spreadsheet of items, Hebrew tag words and prices. Saves as you type.
+- **Settings (Ctrl+5).** Shop name, cut %, PIN and card info password, keyboard shortcuts (all can be changed), tags, printers and backups.
+
+## Forgot the PIN?
+
+On the PIN screen, "Forgot your PIN?" lets you choose a new one after typing the card info password. If no card info password was ever set, close the app, open `bestclean.db` with any SQLite tool and clear the `pin_hash` value in the `settings` table; the app then asks for a new PIN.
 
 ## Where the data is
 

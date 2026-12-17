@@ -55,34 +55,38 @@ public sealed class Ask : Form
         BackColor = Color.White;
         Font = Theme.Body;
         DoubleBuffered = true;
+        AutoScaleMode = AutoScaleMode.None;
 
         // Size the card to the message: 460 wide normally, up to 620 for long lists.
-        int width = text.Length > 260 ? 620 : 460;
-        int textW = width - 96;
+        int width = S(text.Length > 260 ? 620 : 460);
+        int textW = width - S(96);
         var measured = TextRenderer.MeasureText(text, Theme.Body, new Size(textW, int.MaxValue), TextFormatFlags.WordBreak);
-        int textH = Math.Min(measured.Height, 420);
-        _textRect = new Rectangle(72, 62, textW, textH);
+        int textH = Math.Min(measured.Height, S(420));
+        _textRect = new Rectangle(S(72), S(62), textW, textH);
         int contentBottom = _textRect.Bottom;
         if (fields != null)
         {
             // one row per input: label on the left, rounded input box on the right
-            int fy = _textRect.Bottom + 16;
+            int fy = _textRect.Bottom + S(16);
+            int labelW = fields.Max(f => TextRenderer.MeasureText(f.label, Theme.Body).Width) + S(16);
+            labelW = Math.Max(S(150), labelW);
             foreach (var (label, input) in fields)
             {
                 var l = new Label { Text = label, AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, BackColor = Color.White };
-                var box = Theme.Box(input, Math.Max(110, input.Width + 20));
-                box.Location = new Point(72 + 150, fy);
-                l.Location = new Point(72, fy + (box.Height - l.PreferredHeight) / 2);
+                var box = Theme.Box(input, Math.Max(S(110), input.Width + S(20)));
+                box.Location = new Point(S(72) + labelW, fy);
+                l.Location = new Point(S(72), fy + (box.Height - l.PreferredHeight) / 2);
                 Controls.Add(l); Controls.Add(box);
                 _firstInput ??= input;
-                fy += box.Height + 12;
+                fy += box.Height + S(12);
+                width = Math.Max(width, box.Right + S(24));
             }
-            contentBottom = fy - 12 + 8;
+            contentBottom = fy - S(12) + S(8);
         }
-        ClientSize = new Size(width, contentBottom + 100);
+        ClientSize = new Size(width, contentBottom + S(100));
 
         // Long lists (e.g. 25 sheet problems) scroll instead of growing past the screen.
-        if (measured.Height > 420)
+        if (measured.Height > S(420))
         {
             var box = new TextBox
             {
@@ -102,20 +106,20 @@ public sealed class Ask : Form
             _ => new[] { ("OK", DialogResult.OK) },
         };
         bool destructive = caption.StartsWith("Delete", StringComparison.OrdinalIgnoreCase) || caption.StartsWith("Restore", StringComparison.OrdinalIgnoreCase);
-        int x = ClientSize.Width - 24, y = ClientSize.Height - 21 - 38;
+        int x = ClientSize.Width - S(24), y = ClientSize.Height - S(21 + 38);
         for (int i = labels.Length - 1; i >= 0; i--)
         {
             var (label, result) = labels[i];
             if (i == 0 && okLabel != null) label = okLabel;
             var b = i == 0 ? (destructive ? Theme.DangerButton(label) : Theme.Primary(label)) : Theme.Secondary(label);
-            b.Width = Math.Max(96, b.Width);
+            b.Width = Math.Max(S(96), b.Width);
             x -= b.Width;
             b.Location = new Point(x, y);
             b.AccessibleName = label;
             b.Click += (s, e) => { DialogResult = result; Close(); };
             b.TabIndex = 100 + i;
             Controls.Add(b);
-            x -= 10;
+            x -= S(10);
             if (i == 0) { AcceptButtonResult = result; FirstButton = b; }
         }
         EscapeResult = labels.Length == 1 ? labels[0].Item2 : labels[^1].Item2;
@@ -141,7 +145,7 @@ public sealed class Ask : Form
         {
             Opacity = 0;
             int top = Top;
-            Anim.Run(this, 180, p => { if (IsDisposed) return; Opacity = p; Top = top + (int)((1 - p) * 10); });
+            Anim.Run(this, 180, p => { if (IsDisposed) return; Opacity = p; Top = top + (int)((1 - p) * S(10)); });
         }
     }
 
@@ -166,17 +170,17 @@ public sealed class Ask : Form
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
         // gradient strip across the top, tinted by the kind of message
-        using (var br = Theme.Gradient(new RectangleF(0, 0, Width, 4), _tone, Theme.Mix(_tone, Color.White, 0.45f), angle: 0f))
-            g.FillRectangle(br, 0, 0, Width, 4);
+        using (var br = Theme.Gradient(new RectangleF(0, 0, Width, S(4f)), _tone, Theme.Mix(_tone, Color.White, 0.45f), angle: 0f))
+            g.FillRectangle(br, 0, 0, Width, S(4f));
 
         // badge: soft circle with the glyph
-        var badge = new RectangleF(24, 24, 34, 34);
+        var badge = RcF(24, 24, 34, 34);
         using (var soft = new SolidBrush(Theme.Mix(_tone, Color.White, 0.86f))) g.FillEllipse(soft, badge);
         using (var ring = new Pen(Theme.Mix(_tone, Color.White, 0.6f), 1f)) g.DrawEllipse(ring, badge);
         TextRenderer.DrawText(g, _glyph.ToString(), GlyphFont, Rectangle.Round(badge), _tone,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
 
-        TextRenderer.DrawText(g, _caption, CaptionFont, new Rectangle(72, 26, Width - 96, 30), Theme.Text,
+        TextRenderer.DrawText(g, _caption, CaptionFont, new Rectangle(S(72), S(26), Width - S(96), S(30)), Theme.Text,
             TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         if (_message.Length > 0)
             TextRenderer.DrawText(g, _message, Theme.Body, _textRect, Theme.Muted, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
@@ -184,7 +188,7 @@ public sealed class Ask : Form
         // hairline above the buttons, and a 1px frame (the drop shadow does the rest)
         using var line = new Pen(Theme.GridLine);
         g.SmoothingMode = SmoothingMode.None;
-        g.DrawLine(line, 0, ClientSize.Height - 80, Width, ClientSize.Height - 80);
+        g.DrawLine(line, 0, ClientSize.Height - S(80), Width, ClientSize.Height - S(80));
         using var frame = new Pen(Theme.Border);
         g.DrawRectangle(frame, 0, 0, Width - 1, Height - 1);
     }

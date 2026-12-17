@@ -23,9 +23,9 @@ public static class Menus
         if (ReferenceEquals(_lastAnchor, anchor) && Environment.TickCount64 - _lastClosedAt < 250) { _lastAnchor = null; return; }
         var menu = new PopupMenu(items.ToList());
         var screen = Screen.FromControl(anchor).WorkingArea;
-        var pt = anchor.PointToScreen(new Point(0, anchor.Height + 6));
+        var pt = anchor.PointToScreen(new Point(0, anchor.Height + S(6)));
         if (alignRight || pt.X + menu.Width > screen.Right) pt.X = anchor.PointToScreen(new Point(anchor.Width, 0)).X - menu.Width;
-        if (pt.Y + menu.Height > screen.Bottom) pt.Y = anchor.PointToScreen(Point.Empty).Y - menu.Height - 6;
+        if (pt.Y + menu.Height > screen.Bottom) pt.Y = anchor.PointToScreen(Point.Empty).Y - menu.Height - S(6);
         menu.FormClosed += (s, e) => { _lastAnchor = anchor; _lastClosedAt = Environment.TickCount64; };
         menu.ShowAt(anchor.FindForm(), pt);
     }
@@ -43,7 +43,7 @@ public static class Menus
 
     sealed class PopupMenu : Form
     {
-        const int Pad = 6, IconCol = 40, RowH = 36, HintRowH = 52, SepH = 11, HeadH = 28;
+        static readonly int Pad = S(6), IconCol = S(40), RowH = S(36), HintRowH = S(52), SepH = S(11), HeadH = S(28);
         readonly List<Item> _items;
         readonly List<Rectangle> _rows = new();
         int _hover = -1;
@@ -58,6 +58,7 @@ public static class Menus
             BackColor = Color.White;
             KeyPreview = true;
             DoubleBuffered = true;
+            AutoScaleMode = AutoScaleMode.None;
             Font = Theme.Body;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             Layout();
@@ -85,10 +86,10 @@ public static class Menus
                 if (it.Separator) continue;
                 var f = IsHeading(it) ? Theme.Caption : Theme.Body;
                 textW = Math.Max(textW, TextRenderer.MeasureText(it.Text, f).Width);
-                if (it.Hint != null) textW = Math.Max(textW, Math.Min(330, TextRenderer.MeasureText(it.Hint, Theme.Small).Width));
-                if (!string.IsNullOrEmpty(it.Shortcut)) keyW = Math.Max(keyW, TextRenderer.MeasureText(it.Shortcut, Theme.Small).Width + 16);
+                if (it.Hint != null) textW = Math.Max(textW, Math.Min(S(330), TextRenderer.MeasureText(it.Hint, Theme.Small).Width));
+                if (!string.IsNullOrEmpty(it.Shortcut)) keyW = Math.Max(keyW, TextRenderer.MeasureText(it.Shortcut, Theme.Small).Width + S(16));
             }
-            int width = Math.Max(230, Pad * 2 + IconCol + textW + 24 + keyW + 10);
+            int width = Math.Max(S(230), Pad * 2 + IconCol + textW + S(24) + keyW + S(10));
             int y = Pad;
             _rows.Clear();
             foreach (var it in _items)
@@ -186,12 +187,12 @@ public static class Menus
                 if (it.Separator)
                 {
                     using var p = new Pen(Theme.GridLine);
-                    g.DrawLine(p, r.Left + 8, r.Top + r.Height / 2, r.Right - 8, r.Top + r.Height / 2);
+                    g.DrawLine(p, r.Left + S(8), r.Top + r.Height / 2, r.Right - S(8), r.Top + r.Height / 2);
                     continue;
                 }
                 if (IsHeading(it))
                 {
-                    TextRenderer.DrawText(g, it.Text.ToUpperInvariant(), Theme.Caption, new Rectangle(r.Left + 12, r.Top, r.Width - 12, r.Height),
+                    TextRenderer.DrawText(g, it.Text.ToUpperInvariant(), Theme.Caption, new Rectangle(r.Left + S(12), r.Top, r.Width - S(12), r.Height),
                         Theme.Muted, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
                     continue;
                 }
@@ -199,7 +200,7 @@ public static class Menus
                 if (i == _hover)
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
-                    using var path = Theme.Rounded(new RectangleF(r.Left + 0.5f, r.Top + 1.5f, r.Width - 1, r.Height - 3), 7);
+                    using var path = Theme.Rounded(new RectangleF(r.Left + 0.5f, r.Top + S(1.5f), r.Width - 1, r.Height - S(3f)), S(7f));
                     using var b = new SolidBrush(it.Danger ? Color.FromArgb(255, 241, 244) : Theme.AccentLight);
                     using var pen = new Pen(it.Danger ? Color.FromArgb(254, 205, 211) : Theme.AccentSoft);
                     g.FillPath(b, path);
@@ -210,27 +211,28 @@ public static class Menus
                 if (it.Icon != null)
                 {
                     var ic = !enabled ? Theme.Faint : it.Danger ? Theme.Danger : Theme.Accent;
-                    int iy = it.Hint != null ? r.Top + 10 : r.Top + (r.Height - 18) / 2;
-                    g.DrawImage(Icons.Bitmap(it.Icon, 18, ic), r.Left + 11, iy, 18, 18);
+                    int isz = S(18);
+                    int iy = it.Hint != null ? r.Top + S(10) : r.Top + (r.Height - isz) / 2;
+                    g.DrawImage(Icons.Bitmap(it.Icon, isz, ic), r.Left + S(11), iy, isz, isz);
                 }
                 int tx = r.Left + IconCol;
-                int keyW = string.IsNullOrEmpty(it.Shortcut) ? 0 : TextRenderer.MeasureText(it.Shortcut, Theme.Small).Width + 16;
+                int keyW = string.IsNullOrEmpty(it.Shortcut) ? 0 : TextRenderer.MeasureText(it.Shortcut, Theme.Small).Width + S(16);
                 var flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
                 if (it.Hint != null)
                 {
-                    TextRenderer.DrawText(g, it.Text, Theme.Body, new Rectangle(tx, r.Top + 6, r.Right - tx - keyW - 8, 22), fg, flags);
-                    TextRenderer.DrawText(g, it.Hint, Theme.Small, new Rectangle(tx, r.Top + 27, r.Right - tx - 10, 18), Theme.Muted, flags);
+                    TextRenderer.DrawText(g, it.Text, Theme.Body, new Rectangle(tx, r.Top + S(6), r.Right - tx - keyW - S(8), S(22)), fg, flags);
+                    TextRenderer.DrawText(g, it.Hint, Theme.Small, new Rectangle(tx, r.Top + S(27), r.Right - tx - S(10), S(18)), Theme.Muted, flags);
                 }
-                else TextRenderer.DrawText(g, it.Text, Theme.Body, new Rectangle(tx, r.Top, r.Right - tx - keyW - 8, r.Height), fg, flags);
+                else TextRenderer.DrawText(g, it.Text, Theme.Body, new Rectangle(tx, r.Top, r.Right - tx - keyW - S(8), r.Height), fg, flags);
 
                 if (keyW > 0)
                 {
                     // Shortcut as a soft key chip on the right.
                     var ks = TextRenderer.MeasureText(it.Shortcut, Theme.Small);
-                    int cy = it.Hint != null ? r.Top + 7 : r.Top + (r.Height - 20) / 2;
-                    var chip = new RectangleF(r.Right - ks.Width - 18, cy, ks.Width + 10, 20);
+                    int cy = it.Hint != null ? r.Top + S(7) : r.Top + (r.Height - S(20)) / 2;
+                    var chip = new RectangleF(r.Right - ks.Width - S(18), cy, ks.Width + S(10), S(20));
                     g.SmoothingMode = SmoothingMode.AntiAlias;
-                    using (var path = Theme.Rounded(chip, 5))
+                    using (var path = Theme.Rounded(chip, S(5f)))
                     using (var b = new SolidBrush(i == _hover ? Color.White : Theme.HeaderBg))
                     using (var p = new Pen(Theme.Border)) { g.FillPath(b, path); g.DrawPath(p, path); }
                     g.SmoothingMode = SmoothingMode.None;

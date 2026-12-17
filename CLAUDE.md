@@ -29,15 +29,18 @@ Logo and icons (Raf asked 2026-12-15, "make sure all the logos are top tier and 
 - [x] New mark (teal tile, white hanger, sparkle) for the exe icon, window icon and sidebar logo; .ico has 10 sizes, 16-24 px hand-tuned.
 - [x] UI icons: new undo/redo, person and restore icons; line weight scales with icon size. Check with `--render-icons <dir>`.
 
-Batch 2 (Raf's list, 2026-12-16):
-1. [ ] Sharp on high-DPI screens: on Raf's HP laptop everything looks blurry ("480p, not 4K"). Find why and fix it.
-2. [ ] Login PIN to open the app.
-3. [ ] Password to show credit card info (Info 1-3) and to print credit card tags. (So Info 1-3 are card details: keep them encrypted.)
-4. [ ] Typing a new name on a Credit row looks the customer up by name automatically and fills the ID (no F4 needed).
-5. [ ] All shortcuts move from F keys to Ctrl+number keys.
-6. [ ] Import and export let you choose what to include: which weeks, price list or not, customers, Totals, etc.
-7. [ ] Price list becomes a spreadsheet like the weekly sheet.
-8. [ ] Remove Multiplier and the אחראי line from the main weekly sheet. אחראי becomes a separate side panel, with a notes box beside it.
+Batch 2 (Raf's list, commanded 2026-12-16), all done in the "Batch upgrade 2" commit (v1.2.0):
+1. [x] Sharp on high-DPI screens: SystemAware DPI + every pixel size through UI/Dpi.cs S(); minimum size fits 1280x720 logical.
+2. [x] Login PIN (UI/Security.cs LockScreen), auto-lock after idle minutes, Ctrl+9 locks.
+3. [x] Card info password for showing Info 1-3, credit tags with card info and exporting card info (5 minute window).
+4. [x] Name typed on a Credit line looks up the customer and fills the ID (Core CustomerLookup).
+5. [x] Shortcuts are Ctrl+number (UI/Shortcuts.cs).
+6. [x] Import/export chooser (UI/DataChooser.cs): weeks, Totals, prices, customers, card info.
+7. [x] Price list is a SheetGrid spreadsheet, saves as you type, own undo/redo.
+8. [x] Multiplier off the sheet UI; אחראי in a side panel with notes (UI/SheetParts.cs ResponsiblePanel), can be hidden.
+9. [x] Excel-like sheet: letters/row numbers, formula bar, fill handle, Ctrl+D/R, sum bar, resizable remembered column widths.
+10. [x] Shortcuts programmable in Settings > Keyboard shortcuts.
+11. [x] Tested on a fresh install under Wine at 100 % and 150 %; self-scored 9/10.
 
 Next batch: (empty, add Raf's requests here)
 
@@ -55,6 +58,18 @@ Next batch: (empty, add Raf's requests here)
 
 - Brand: `brand/` holds the mark's SVG sources and the scripts that make app.ico (see brand/README.md). UI/Brand.cs draws the
   same mark in GDI+ (same 256-unit coordinates); change both together. Windows get the icon from the embedded app.ico (all sizes).
+
+- DPI: the app is SystemAware and scales itself. Wrap every literal pixel size in S()/Pad()/Pt()/Sz()/Rc()/RcF() (global
+  `using static DryCleanPro.UI.Dpi`). Fonts stay in points; TextRenderer.MeasureText is already in pixels (don't scale it again).
+  Forms/pages use AutoScaleMode.None. Theme.Rounded takes a scaled radius. Test with env BESTCLEAN_SCALE=1.5.
+- Security: settings `pin_hash` / `card_password_hash` (PBKDF2-SHA256, Core Passwords; falls back to a hand-made PBKDF2 when the
+  system has none, e.g. Wine). Clearing `pin_hash` in the db resets the PIN. `auto_lock_minutes` (default 15, 0 = never).
+- Shortcuts: settings `key.<id>`; MainForm.ProcessCmdKey dispatches go.* / app.lock, the rest to Page.RunCommand(id).
+- Column widths: SheetColumns, settings `colw.<key>` in 100 % pixels; Notes fills what is left. Settings has "Reset column widths".
+- Multiplier is gone from the sheet UI but is still in the week Excel/CSV export and the printouts (same as Raf's sheets).
+- אחראי panel visibility: setting `resp_panel`; first run shows it only if the screen is at least 1500 logical px wide.
+- Wine: printouts rendered to PNG show Hebrew reversed (Wine's gdiplus has no bidi); the screen and real Windows are fine.
+- Scroll panels that jump on click: use SteadyScrollPanel (Theme.cs).
 
 ## Build and test
 - Build: `dotnet build`, tests: `dotnet test` (DryClean.Core logic + xunit).

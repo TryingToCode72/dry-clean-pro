@@ -24,26 +24,26 @@ public class BooksPage : Page
     {
         _main = main;
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 1, BackColor = Theme.Bg };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 126));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, S(126)));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Controls.Add(root);
 
         var tiles = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, Margin = new Padding(0), BackColor = Theme.Bg };
         for (int i = 0; i < 4; i++) tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
-        tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 520));
+        tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(520)));
         _tTaken = new StatTile("Taken in (all weeks)", Theme.Accent) { IconName = "books", ShortCaption = "Taken in" };
         _tCut = new StatTile("Our cut (all weeks)", Theme.Success) { IconName = "prices", ShortCaption = "Our cut" };
         _tReceived = new StatTile("Received from Best Clean", Theme.Warning) { IconName = "import", ShortCaption = "Received" };
         _tOwed = new StatTile("Cut not yet received", Theme.Danger) { IconName = "history", ShortCaption = "Still owed" };
         StatTile.SameSize(_tTaken, _tCut, _tReceived, _tOwed);
         int k = 0;
-        foreach (var t in new[] { _tTaken, _tCut, _tReceived, _tOwed }) { t.Dock = DockStyle.Fill; t.Margin = new Padding(0, 0, 12, 14); tiles.Controls.Add(t, k++, 0); }
+        foreach (var t in new[] { _tTaken, _tCut, _tReceived, _tOwed }) { t.Dock = DockStyle.Fill; t.Margin = Pad(0, 0, 12, 14); tiles.Controls.Add(t, k++, 0); }
 
         // partners' figures from before the app: two inputs on the left, what they come to on the right
-        var hist = new CardPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 14), Padding = new Padding(0) };
+        var hist = new CardPanel { Dock = DockStyle.Fill, Margin = Pad(0, 0, 0, 14), Padding = new Padding(0) };
         _historic = Money(); _paid = Money();
         Label Cap(string t) => Theme.Label(t, Theme.Caption, Theme.Muted);
-        var hb = Theme.Box(_historic, 128); var pb = Theme.Box(_paid, 128);
+        var hb = Theme.Box(_historic, S(128)); var pb = Theme.Box(_paid, S(128));
         var hCap = Cap("HISTORIC RECEIVED"); var pCap = Cap("WE PAID");
         hist.Controls.AddRange(new Control[] { hCap, hb, pCap, pb });
         Theme.Tip(hb, "What Best Clean paid before this app was used (from your Historic sheet)");
@@ -55,33 +55,33 @@ public class BooksPage : Page
             value.AutoSize = false; value.AutoEllipsis = true; value.TextAlign = ContentAlignment.MiddleRight;
             hist.Controls.Add(l); hist.Controls.Add(value);
         }
-        int divider = 304;
+        int divider = S(304);
         // two sizes: roomy on wide screens, tighter on a 1366 px laptop so the four tiles keep their room
         void LayoutHist(bool compact)
         {
-            int bw = compact ? 110 : 128, gap = 14;
-            hCap.Location = new Point(20, 20); hb.Bounds = new Rectangle(18, 42, bw, hb.Height);
-            pCap.Location = new Point(18 + bw + gap + 2, 20); pb.Bounds = new Rectangle(18 + bw + gap, 42, bw, pb.Height);
-            divider = 18 + 2 * bw + gap + (compact ? 16 : 22);
-            int lx = divider + (compact ? 14 : 18), ry = 16;
+            int bw = S(compact ? 110 : 128), gap = S(14);
+            hCap.Location = Pt(20, 20); hb.Bounds = new Rectangle(S(18), S(42), bw, hb.Height);
+            pCap.Location = new Point(S(18 + 2) + bw + gap, S(20)); pb.Bounds = new Rectangle(S(18) + bw + gap, S(42), bw, pb.Height);
+            divider = S(18) + 2 * bw + gap + S(compact ? 16 : 22);
+            int lx = divider + S(compact ? 14 : 18), ry = S(16);
             var values = new[] { _profit, _gain, _totalGain };
             for (int i = 0; i < 3; i++)
             {
-                names[i].Location = new Point(lx, ry + 4);
-                int vx = lx + 66;
-                values[i].Bounds = new Rectangle(vx, ry, Math.Max(40, hist.Width - 20 - vx), 22);
-                ry += 28;
+                names[i].Location = new Point(lx, ry + S(4));
+                int vx = lx + S(66);
+                values[i].Bounds = new Rectangle(vx, ry, Math.Max(S(40), hist.Width - S(20) - vx), S(22));
+                ry += S(28);
             }
             hist.Invalidate();
         }
-        hist.Paint += (s, e) => { using var p = new Pen(Theme.GridLine); e.Graphics.DrawLine(p, divider, 18, divider, hist.Height - 24); };
+        hist.Paint += (s, e) => { using var p = new Pen(Theme.GridLine); e.Graphics.DrawLine(p, divider, S(18), divider, hist.Height - S(24)); };
         bool compactNow = false;
         LayoutHist(false);
         hist.Resize += (s, e) => LayoutHist(compactNow);
         tiles.Resize += (s, e) =>
         {
-            bool compact = tiles.Width < 1500;
-            if (compact != compactNow) { compactNow = compact; tiles.ColumnStyles[4].Width = compact ? 430 : 520; }
+            bool compact = tiles.Width < S(1500);
+            if (compact != compactNow) { compactNow = compact; tiles.ColumnStyles[4].Width = S(compact ? 430 : 520); }
             LayoutHist(compactNow);
         };
         tiles.Controls.Add(hist, 4, 0);
@@ -104,7 +104,7 @@ public class BooksPage : Page
         _periods.SelectionMode = DataGridViewSelectionMode.CellSelect;
         _periods.CellEndEdit += (s, e) => PeriodEdited(e.RowIndex, e.ColumnIndex);
         _periods.SelectionChanged += (s, e) => HighlightWeeks();
-        lists.Controls.Add(Card("Settlement periods", "Like your Totals sheets. Type what Best Clean paid in RECEIVED.", _periods, new Padding(0, 0, 12, 0),
+        lists.Controls.Add(Card("Settlement periods", "Like your Totals sheets. Type what Best Clean paid in RECEIVED.", _periods, Pad(0, 0, 12, 0),
             WithIcon(Theme.Primary("New period", (s, e) => NewPeriod()), "plus", Color.White),
             Theme.Tool("print", "Print statement", (s, e) => PrintPeriod()),
             WithIcon(Theme.DangerButton("Delete", (s, e) => DeletePeriod()), "trash", Theme.Danger)), 0, 0);
@@ -117,8 +117,8 @@ public class BooksPage : Page
         _weeks.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) _main.OpenWeek(_allWeeks[e.RowIndex].Id); };
         lists.Controls.Add(Card("Weeks", "Double-click a week to open its sheet.", _weeks, new Padding(0),
             Theme.Tool("sheet", "Open week", (s, e) => { if (_weeks.CurrentRow != null) _main.OpenWeek(_allWeeks[_weeks.CurrentRow.Index].Id); }),
-            Theme.Tool("import", "Import workbook…", (s, e) => Import()),
-            Theme.Tool("export", "Export everything…", (s, e) => ExportAll())), 1, 0);
+            Theme.Tool("import", "Import…", (s, e) => Import()),
+            Theme.Tool("export", "Export…", (s, e) => ExportAll())), 1, 0);
         // on narrow screens the least important columns step aside instead of every figure being cut off
         _weeksFit = new ColumnFitter(_weeks, "Pcs", "Credit", "Cash");
         _periodsFit = new ColumnFitter(_periods, "Weeks", "Total");
@@ -135,31 +135,31 @@ public class BooksPage : Page
     static FlatButton WithIcon(FlatButton b, string icon, Color color)
     {
         b.IconName = icon; b.IconColor = color;
-        b.Width = TextRenderer.MeasureText(b.Text, Theme.BodyBold).Width + 18 + 8 + 34;
+        b.Width = TextRenderer.MeasureText(b.Text, Theme.BodyBold).Width + S(18 + 8 + 34);
         return b;
     }
 
     static NumericUpDown Money() => new()
     {
-        DecimalPlaces = 2, Maximum = 100_000_000, Minimum = 0, Width = 110, TextAlign = HorizontalAlignment.Right, ThousandsSeparator = true, Font = Theme.Body,
+        DecimalPlaces = 2, Maximum = 100_000_000, Minimum = 0, Width = S(110), TextAlign = HorizontalAlignment.Right, ThousandsSeparator = true, Font = Theme.Body,
     };
 
     static DataGridView MakeGrid()
     {
         var g = new DataGridView { Dock = DockStyle.Fill };
         Theme.StyleGrid(g);
-        g.RowTemplate.Height = 34;
+        g.RowTemplate.Height = S(34);
         g.DataError += (s, e) => e.ThrowException = false;
         return g;
     }
 
     static Control Card(string title, string sub, Control grid, Padding margin, params FlatButton[] buttons)
     {
-        var card = new CardPanel { Dock = DockStyle.Fill, Margin = margin, Padding = new Padding(6, 64, 7, 12) };
-        var t = Theme.Label(title, Theme.H2); t.Location = new Point(18, 10);
-        var s = Theme.Label(sub, Theme.Small, Theme.Muted); s.Location = new Point(19, 36);
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 56, Padding = new Padding(14, 10, 0, 0), BackColor = Color.White, WrapContents = false };
-        foreach (var b in buttons) { b.Height = 36; bar.Controls.Add(b); }
+        var card = new CardPanel { Dock = DockStyle.Fill, Margin = margin, Padding = Pad(6, 64, 7, 12) };
+        var t = Theme.Label(title, Theme.H2); t.Location = Pt(18, 10);
+        var s = Theme.Label(sub, Theme.Small, Theme.Muted); s.Location = Pt(19, 36);
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = S(56), Padding = Pad(14, 10, 0, 0), BackColor = Color.White, WrapContents = false };
+        foreach (var b in buttons) { b.Height = S(36); bar.Controls.Add(b); }
         card.Controls.Add(grid);
         card.Controls.Add(bar);
         card.Controls.Add(t); card.Controls.Add(s);
@@ -268,8 +268,8 @@ public class BooksPage : Page
     {
         int from = _allPeriods.Count == 0 ? 1 : _allPeriods.Max(p => p.ToWeek) + 1;
         int to = _allWeeks.Count == 0 ? from : Math.Max(from, _allWeeks.Max(w => w.Number));
-        var f = new NumericUpDown { Minimum = 1, Maximum = 100000, Value = from, Width = 90, Font = Theme.Body, TextAlign = HorizontalAlignment.Right };
-        var t = new NumericUpDown { Minimum = 1, Maximum = 100000, Value = to, Width = 90, Font = Theme.Body, TextAlign = HorizontalAlignment.Right };
+        var f = new NumericUpDown { Minimum = 1, Maximum = 100000, Value = from, Width = S(90), Font = Theme.Body, TextAlign = HorizontalAlignment.Right };
+        var t = new NumericUpDown { Minimum = 1, Maximum = 100000, Value = to, Width = S(90), Font = Theme.Body, TextAlign = HorizontalAlignment.Right };
         if (!Ask.Fields(FindForm(), "New settlement period", "Group the weeks Best Clean is paying you for, like one of your Totals sheets.", "Create period",
                 ("From week", f), ("To week", t))) return;
         int a = (int)Math.Min(f.Value, t.Value), b = (int)Math.Max(f.Value, t.Value);

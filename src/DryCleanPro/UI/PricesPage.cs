@@ -1,112 +1,419 @@
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using DryClean.Core;
 
 namespace DryCleanPro.UI;
 
+/// <summary>
+/// The price list as a spreadsheet, like the weekly sheet: type over a cell and it is saved, paste blocks from Excel,
+/// Ctrl+D fills down, Ctrl+Z / Ctrl+Y undo and redo. The empty line at the bottom adds an item.
+/// Each item is a column on the weekly sheet; its Hebrew words print on the tags.
+/// </summary>
 public class PricesPage : Page
 {
-    readonly DataGridView _grid;
+    readonly SheetGrid _grid;
+    readonly Label _status;
+    readonly FlatButton _undo, _redo;
+    List<Garment> _items = new();
+    readonly List<List<Garment>> _undoStack = new(), _redoStack = new();
+    List<Garment> _before;
     public override string Title => "Price list";
-    public override string Subtitle => "Columns, Hebrew tag words and prices in ₪";
+    public override string Subtitle => "Sheet columns, Hebrew tag words and prices in ₪. Saved as you type.";
+
+    enum C { Name, He1, He2, Credit, Cash, Main, Show }
+    static bool IsCheck(int col) => col is (int)C.Main or (int)C.Show;
 
     public PricesPage()
     {
-        var card = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(6, 8, 7, 14) };
-        _grid = new DataGridView { Dock = DockStyle.Fill };
-        Theme.StyleGrid(_grid);
-        _grid.SelectionMode = DataGridViewSelectionMode.CellSelect;
-        _grid.EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2;
-        _grid.AllowUserToAddRows = true;
-        _grid.RowTemplate.Height = 36;
-        _grid.DataError += (s, e) => e.ThrowException = false;
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Id", Visible = false });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Name", HeaderText = "COLUMN NAME", FillWeight = 20 });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "He1", HeaderText = "HEBREW (1)", FillWeight = 16 });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "He2", HeaderText = "HEBREW (2+)", FillWeight = 16 });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Credit", HeaderText = "CREDIT PRICE  ₪", FillWeight = 13 });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Cash", HeaderText = "CASH PRICE  ₪", FillWeight = 13 });
-        _grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Main", HeaderText = "MAIN COLUMN", FillWeight = 11 });
-        _grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Show", HeaderText = "SHOW", FillWeight = 9 });
-        _grid.Columns["He1"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
-        _grid.Columns["He2"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
-        _grid.Columns["Credit"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
-        _grid.Columns["Cash"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
-        _grid.DefaultValuesNeeded += (s, e) => { e.Row.Cells["Main"].Value = false; e.Row.Cells["Show"].Value = true; };
+        // ---------- toolbar: order + undo/redo on the left, Add item on the right
+        var bar = new Panel { Dock = DockStyle.Top, Height = S(56), BackColor = Theme.Bg };
+        var left = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false, BackColor = Theme.Bg, Padding = Pad(0, 4, 0, 0) };
+        var up = Theme.Tool("up", null, (s, e) => MoveSelected(-1), "Move the item up (its column moves left on the sheet)");
+        var down = Theme.Tool("down", null, (s, e) => MoveSelected(1), "Move the item down (its column moves right on the sheet)");
+        var order = new ButtonGroup(up, down) { Margin = Pad(0, 0, 10, 0) };
+        _undo = Theme.Tool("undo", null, (s, e) => Undo(), "Undo");
+        _redo = Theme.Tool("redo", null, (s, e) => Redo(), "Redo");
+        var hist = new ButtonGroup(_undo, _redo) { Margin = Pad(0, 0, 10, 0) };
+        var del = Theme.Tool("trash", "Delete item", (s, e) => DeleteSelected(), "Delete the selected item (Ctrl+Del)");
+        left.Controls.Add(order); left.Controls.Add(hist); left.Controls.Add(del);
+        var add = Theme.Primary("Add item", (s, e) => GoToNewRow());
+        add.IconName = "plus"; add.IconColor = Color.White; add.Width = S(140); add.Height = S(40);
+        bar.Controls.Add(left); bar.Controls.Add(add);
+        bar.Resize += (s, e) => add.Location = new Point(bar.Width - add.Width - S(2), S(3));
+
+        // ---------- the sheet
+        var card = new CardPanel { Dock = DockStyle.Fill, Padding = Pad(6, 8, 7, 8) };
+        _grid = new SheetGrid { Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, FooterRows = 0 };
+        void Col(string h, int w, DataGridViewContentAlignment align = DataGridViewContentAlignment.MiddleLeft)
+        {
+            var c = new DataGridViewTextBoxColumn { HeaderText = h, Width = S(w), SortMode = DataGridViewColumnSortMode.NotSortable };
+            c.DefaultCellStyle.Alignment = align;
+            _grid.Columns.Add(c);
+        }
+        Col("Item (sheet column)", 210); Col("Hebrew for 1", 160, DataGridViewContentAlignment.MiddleRight);
+        Col("Hebrew for 2 or more", 170, DataGridViewContentAlignment.MiddleRight);
+        Col("Credit price ₪", 130, DataGridViewContentAlignment.MiddleRight); Col("Cash price ₪", 130, DataGridViewContentAlignment.MiddleRight);
+        Col("Main column", 110, DataGridViewContentAlignment.MiddleCenter); Col("Show on sheet", 120, DataGridViewContentAlignment.MiddleCenter);
+        _grid.Columns[(int)C.Show].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+        _grid.Columns[(int)C.Show].MinimumWidth = S(110);
         card.Controls.Add(_grid);
 
-        Theme.PaintChecks(_grid);
-        var foot = new Panel { Dock = DockStyle.Bottom, Height = 74, BackColor = Color.White, Padding = new Padding(14, 12, 14, 4) };
-        var tip = new Callout("info", "Each item is a column on the weekly sheet. The Hebrew words print on the tags (first for 1, second for 2 or more). " +
-            "Main columns are the five columns of your Excel sheet; the rest count as other services in the books. New prices only change new calculations: " +
-            "a price typed by hand on a sheet stays as typed.", Theme.Accent, 600) { Dock = DockStyle.Fill };
+        _status = new Label { Dock = DockStyle.Bottom, Height = S(30), Font = Theme.Small, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft, Padding = Pad(10, 0, 0, 0), BackColor = Color.White };
+        card.Controls.Add(_status);
+
+        var tip = new Callout("info", "Each item is a column on the weekly sheet, in this order. The Hebrew words print on the tags (the first for 1, the second for 2 or more). " +
+            "Main columns are the five columns of your Excel sheet; the rest count as other services in the books. A new price is used for new lines: " +
+            "a price typed by hand on a sheet stays as typed.", Theme.Accent, S(600)) { Dock = DockStyle.Fill };
+        var foot = new Panel { Dock = DockStyle.Bottom, Height = tip.Height + S(16), BackColor = Color.White, Padding = Pad(10, 4, 10, 4) };
         foot.Controls.Add(tip);
         card.Controls.Add(foot);
 
-        // toolbar: order and undo on the left, Save on the right
-        var bar = new Panel { Dock = DockStyle.Top, Height = 56, BackColor = Theme.Bg };
-        var left = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false, BackColor = Theme.Bg, Padding = new Padding(0, 4, 0, 0) };
-        var up = Theme.Tool("up", null, (s, e) => MoveSelected(-1), "Move the selected item up (its column moves left on the sheet)");
-        var down = Theme.Tool("down", null, (s, e) => MoveSelected(1), "Move the selected item down (its column moves right on the sheet)");
-        var order = new ButtonGroup(up, down) { Margin = new Padding(0, 0, 10, 0) };
-        var undo = Theme.Tool("restore", "Undo changes", (s, e) => OnShown(), "Go back to the saved price list");
-        left.Controls.Add(order); left.Controls.Add(undo);
-        var save = Theme.Primary("Save price list", (s, e) => Save());
-        save.IconName = "check"; save.IconColor = Color.White; save.Width = 176; save.Height = 40;
-        bar.Controls.Add(left); bar.Controls.Add(save);
-        bar.Resize += (s, e) => save.Location = new Point(bar.Width - save.Width - 2, 3);
-
         Controls.Add(card);
         Controls.Add(bar);
+
+        _grid.SetCellText = SetCell;
+        _grid.CellsChanged = _ => Commit("Paste");
+        _grid.AddRowForPaste = () => { if (_grid.Rows.Count > _items.Count + 1) return false; _grid.Rows.Add(); return true; };
+        _grid.RawText = Raw;
+        _grid.CellBeginEdit += (s, e) => { if (IsCheck(e.ColumnIndex)) e.Cancel = true; };
+        _grid.CellEndEdit += (s, e) =>
+        {
+            int row = e.RowIndex, col = e.ColumnIndex;
+            var text = Convert.ToString(_grid.Rows[row].Cells[col].Value) ?? "";
+            if (SetCell(row, col, text)) BeginInvoke(() => Commit("Edit"));
+            else BeginInvoke(() => { if (row < _items.Count) Render(row); else ClearNewRow(row); });
+        };
+        _grid.CellPainting += PaintCell;
+        _grid.CellFormatting += (s, e) =>
+        {
+            // a missing Hebrew word on a shown item: soft amber, so it is easy to spot
+            if (e.RowIndex < 0 || e.RowIndex >= _items.Count || e.ColumnIndex is not ((int)C.He1 or (int)C.He2)) return;
+            var g = _items[e.RowIndex];
+            if (g.Active && string.IsNullOrWhiteSpace(e.ColumnIndex == (int)C.He1 ? g.HeSingular : g.HePlural))
+                e.CellStyle.BackColor = Color.FromArgb(255, 247, 230);
+        };
+        _grid.CellMouseClick += (s, e) =>
+        {
+            if (e.Button != MouseButtons.Left || e.RowIndex < 0 || e.RowIndex >= _items.Count || !IsCheck(e.ColumnIndex)) return;
+            var box = CheckBox(_grid.GetCellDisplayRectangle(e.ColumnIndex, e.RowIndex, false));
+            var p = new Point(e.X + _grid.GetCellDisplayRectangle(e.ColumnIndex, e.RowIndex, false).X, e.Y + _grid.GetCellDisplayRectangle(e.ColumnIndex, e.RowIndex, false).Y);
+            if (RectangleF.Inflate(box, S(6f), S(6f)).Contains(p)) Toggle(e.RowIndex, e.ColumnIndex);
+        };
+        _grid.KeyDown += (s, e) =>
+        {
+            if (_grid.CurrentCell == null || _grid.IsCurrentCellInEditMode) return;
+            if (e.KeyCode == Keys.Space && e.Modifiers == Keys.None && IsCheck(_grid.CurrentCell.ColumnIndex))
+            { Toggle(_grid.CurrentCell.RowIndex, _grid.CurrentCell.ColumnIndex); e.Handled = e.SuppressKeyPress = true; }
+            if (e.KeyCode == Keys.Delete && e.Control) { DeleteSelected(); e.Handled = true; }
+        };
+        _grid.CellMouseDown += (s, e) =>
+        {
+            if (e.Button == MouseButtons.Right && e.RowIndex >= 0 && e.ColumnIndex >= 0 && !_grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Selected)
+                _grid.CurrentCell = _grid.Rows[e.RowIndex].Cells[e.ColumnIndex];
+        };
+        _grid.MouseUp += (s, e) =>
+        {
+            if (e.Button != MouseButtons.Right || _grid.CurrentCell == null) return;
+            Menus.ShowAt(_grid, Cursor.Position, new[]
+            {
+                new Menus.Item("Move item up", "up", null, () => MoveSelected(-1)),
+                new Menus.Item("Move item down", "down", null, () => MoveSelected(1)),
+                Menus.Sep,
+                new Menus.Item("Cut", "export", "Ctrl+X", () => { _grid.CopySelection(); _grid.ClearSelection_(); }),
+                new Menus.Item("Copy", "table", "Ctrl+C", _grid.CopySelection),
+                new Menus.Item("Paste", "import", "Ctrl+V", _grid.Paste),
+                new Menus.Item("Fill down", "down", "Ctrl+D", _grid.FillDown),
+                Menus.Sep,
+                new Menus.Item("Delete item", "trash", "Ctrl+Del", DeleteSelected, Danger: true),
+            });
+        };
+        UpdateHistoryButtons();
     }
+
+    // ------------------------------------------------------------------ data
+
+    static Garment Clone(Garment g) => new()
+    {
+        Id = g.Id, Name = g.Name, HeSingular = g.HeSingular, HePlural = g.HePlural, PriceCredit = g.PriceCredit, PriceCash = g.PriceCash,
+        SortOrder = g.SortOrder, Active = g.Active, IsMain = g.IsMain,
+    };
+    static List<Garment> Snapshot(List<Garment> l) => l.Select(Clone).ToList();
 
     public override void OnShown()
     {
+        if (_grid.IsCurrentCellInEditMode) return;
+        Fill();
+    }
+
+    void Fill()
+    {
+        var keep = _grid.CurrentCell == null ? (Point?)null : new Point(_grid.CurrentCell.ColumnIndex, _grid.CurrentCell.RowIndex);
+        _items = App.Db.Garments().Select(Clone).ToList();
+        _before = Snapshot(_items);
         _grid.Rows.Clear();
-        foreach (var g in App.Db.Garments())
-            _grid.Rows.Add(g.Id, g.Name, g.HeSingular, g.HePlural, g.PriceCredit.ToString("0.##", CultureInfo.InvariantCulture),
-                g.PriceCash.ToString("0.##", CultureInfo.InvariantCulture), g.IsMain, g.Active);
+        _grid.Rows.Add(_items.Count + 1);   // + the empty line that adds an item
+        for (int i = 0; i < _items.Count; i++) Render(i);
+        if (keep is { } k && k.Y < _grid.Rows.Count) _grid.CurrentCell = _grid.Rows[k.Y].Cells[k.X];
+        UpdateStatus();
+    }
+
+    static string Money(decimal d) => "₪ " + d.ToString("#,0.##", CultureInfo.InvariantCulture);
+
+    void Render(int i)
+    {
+        if (i < 0 || i >= _items.Count || i >= _grid.Rows.Count) return;
+        var g = _items[i];
+        var c = _grid.Rows[i].Cells;
+        c[(int)C.Name].Value = g.Name;
+        c[(int)C.He1].Value = g.HeSingular;
+        c[(int)C.He2].Value = g.HePlural;
+        c[(int)C.Credit].Value = Money(g.PriceCredit);
+        c[(int)C.Cash].Value = Money(g.PriceCash);
+        c[(int)C.Main].Value = g.IsMain ? "Yes" : "No";
+        c[(int)C.Show].Value = g.Active ? "Yes" : "No";
+        _grid.Rows[i].DefaultCellStyle.ForeColor = g.Active ? Theme.Text : Theme.Muted;
+    }
+
+    void ClearNewRow(int row)
+    {
+        if (row < 0 || row >= _grid.Rows.Count) return;
+        foreach (DataGridViewCell c in _grid.Rows[row].Cells) c.Value = null;
+    }
+
+    string Raw(int row, int col)
+    {
+        if (row >= _items.Count) return Convert.ToString(_grid.Rows[row].Cells[col].Value) ?? "";
+        var g = _items[row];
+        return (C)col switch
+        {
+            C.Name => g.Name, C.He1 => g.HeSingular, C.He2 => g.HePlural,
+            C.Credit => g.PriceCredit.ToString("0.##", CultureInfo.InvariantCulture),
+            C.Cash => g.PriceCash.ToString("0.##", CultureInfo.InvariantCulture),
+            C.Main => g.IsMain ? "Yes" : "No", C.Show => g.Active ? "Yes" : "No", _ => "",
+        };
+    }
+
+    static bool? YesNo(string t)
+    {
+        t = (t ?? "").Trim().ToLowerInvariant();
+        if (t is "yes" or "y" or "true" or "1" or "x" or "✓" or "כן") return true;
+        if (t is "no" or "n" or "false" or "0" or "" or "לא") return false;
+        return null;
+    }
+
+    /// <summary>One cell typed, pasted or filled. Returns true if something changed (Commit then saves).</summary>
+    bool SetCell(int row, int col, string text)
+    {
+        text = (text ?? "").Trim();
+        if (row >= _items.Count)
+        {
+            // the empty line(s) at the bottom: a name makes a new item
+            if (col != (int)C.Name)
+            {
+                if (text.Length > 0) Toast.Show(FindForm(), "Type the item's name first", error: true);
+                return false;
+            }
+            if (text.Length == 0) return false;
+            if (Duplicate(text, -1)) return false;
+            if (row != _items.Count) return false;   // only the first empty line can start an item
+            _items.Add(new Garment { Name = text, Active = true, IsMain = false });
+            return true;
+        }
+        var g = _items[row];
+        switch ((C)col)
+        {
+            case C.Name:
+                if (text.Length == 0) { Toast.Show(FindForm(), "An item needs a name. To remove it: right-click > Delete item", error: true); return false; }
+                if (text == g.Name || Duplicate(text, row)) return false;
+                g.Name = text; return true;
+            case C.He1: if (text == g.HeSingular) return false; g.HeSingular = text; return true;
+            case C.He2: if (text == g.HePlural) return false; g.HePlural = text; return true;
+            case C.Credit:
+            case C.Cash:
+            {
+                decimal v;
+                if (text.Length == 0) v = 0;
+                else if (Parse.Money(text) is { } m && m >= 0) v = m;
+                else { Toast.Show(FindForm(), "A price is a number, like 45 or 22.5", error: true); return false; }
+                if (col == (int)C.Credit) { if (g.PriceCredit == v) return false; g.PriceCredit = v; }
+                else { if (g.PriceCash == v) return false; g.PriceCash = v; }
+                return true;
+            }
+            case C.Main:
+            case C.Show:
+            {
+                if (YesNo(text) is not { } on) { Toast.Show(FindForm(), "Use Yes or No", error: true); return false; }
+                if (col == (int)C.Main) { if (g.IsMain == on) return false; g.IsMain = on; }
+                else { if (g.Active == on) return false; g.Active = on; }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool Duplicate(string name, int except)
+    {
+        for (int i = 0; i < _items.Count; i++)
+            if (i != except && string.Equals(_items[i].Name.Trim(), name, StringComparison.OrdinalIgnoreCase))
+            {
+                Toast.Show(FindForm(), $"\"{name}\" is already on the list (line {i + 1})", error: true);
+                return true;
+            }
+        return false;
+    }
+
+    void Toggle(int row, int col)
+    {
+        if (row >= _items.Count) return;
+        var g = _items[row];
+        if (SetCell(row, col, (col == (int)C.Main ? g.IsMain : g.Active) ? "no" : "yes")) Commit(col == (int)C.Main ? "Main column" : "Show on sheet");
+    }
+
+    /// <summary>Saves the list as it is now, keeps the old one for undo and refreshes the sheet.</summary>
+    void Commit(string what, bool undoable = true)
+    {
+        if (undoable && _before != null)
+        {
+            _undoStack.Add(_before);
+            if (_undoStack.Count > 100) _undoStack.RemoveAt(0);
+            _redoStack.Clear();
+        }
+        Save(_items);
+        Fill();
+        UpdateHistoryButtons();
+    }
+
+    static void Save(List<Garment> list)
+    {
+        // an undo can bring back an item that was deleted from the file: add it again as new
+        var ids = App.Db.Garments().Select(x => x.Id).ToHashSet();
+        foreach (var g in list) if (g.Id != 0 && !ids.Contains(g.Id)) g.Id = 0;
+        App.Db.SaveGarments(list);
+        App.Reload();
+    }
+
+    void Undo()
+    {
+        if (_grid.IsCurrentCellInEditMode) _grid.CancelEdit();
+        if (_undoStack.Count == 0) return;
+        _redoStack.Add(Snapshot(_items));
+        var s = _undoStack[^1]; _undoStack.RemoveAt(_undoStack.Count - 1);
+        Save(Snapshot(s));
+        Fill();
+        UpdateHistoryButtons();
+        Toast.Show(FindForm(), "Undone");
+    }
+
+    void Redo()
+    {
+        if (_grid.IsCurrentCellInEditMode) return;
+        if (_redoStack.Count == 0) return;
+        _undoStack.Add(Snapshot(_items));
+        var s = _redoStack[^1]; _redoStack.RemoveAt(_redoStack.Count - 1);
+        Save(Snapshot(s));
+        Fill();
+        UpdateHistoryButtons();
+        Toast.Show(FindForm(), "Redone");
+    }
+
+    void UpdateHistoryButtons()
+    {
+        _undo.Enabled = _undoStack.Count > 0;
+        _redo.Enabled = _redoStack.Count > 0;
+    }
+
+    public override bool RunCommand(string id)
+    {
+        if (id == "edit.undo") { if (_grid.IsCurrentCellInEditMode || ActiveControl is TextBox) return false; Undo(); return true; }
+        if (id == "edit.redo") { if (_grid.IsCurrentCellInEditMode || ActiveControl is TextBox) return false; Redo(); return true; }
+        return false;
     }
 
     void MoveSelected(int d)
     {
         if (_grid.CurrentCell == null) return;
-        int i = _grid.CurrentCell.RowIndex, j = i + d;
-        if (_grid.Rows[i].IsNewRow || j < 0 || j >= _grid.Rows.Count || _grid.Rows[j].IsNewRow) return;
-        var row = _grid.Rows[i];
-        int col = _grid.CurrentCell.ColumnIndex;
-        _grid.Rows.RemoveAt(i);
-        _grid.Rows.Insert(j, row);
+        int i = _grid.CurrentCell.RowIndex, j = i + d, col = _grid.CurrentCell.ColumnIndex;
+        if (i >= _items.Count || j < 0 || j >= _items.Count) return;
+        (_items[i], _items[j]) = (_items[j], _items[i]);
+        Commit("Move");
         _grid.CurrentCell = _grid.Rows[j].Cells[col];
     }
 
-    void Save()
+    void DeleteSelected()
     {
-        _grid.EndEdit();
-        var list = new List<Garment>();
-        foreach (DataGridViewRow r in _grid.Rows)
+        if (_grid.CurrentCell == null || _grid.CurrentCell.RowIndex >= _items.Count) return;
+        int i = _grid.CurrentCell.RowIndex;
+        var g = _items[i];
+        if (Ask.Show(FindForm(), $"Delete \"{g.Name}\" from the price list?\n\nIf old weeks use it, it stays in those weeks and is only hidden here (Show on sheet = No). Ctrl+Z brings it back.",
+                "Delete item", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        _items.RemoveAt(i);
+        Commit("Delete");
+    }
+
+    void GoToNewRow()
+    {
+        int r = _items.Count;
+        if (r >= _grid.Rows.Count) return;
+        _grid.Focus();
+        _grid.CurrentCell = _grid.Rows[r].Cells[(int)C.Name];
+        _grid.BeginEdit(true);
+    }
+
+    void UpdateStatus()
+    {
+        var missing = _items.Where(g => g.Active && (string.IsNullOrWhiteSpace(g.HeSingular) || string.IsNullOrWhiteSpace(g.HePlural))).Select(g => g.Name).ToList();
+        int shown = _items.Count(g => g.Active);
+        var head = $"{_items.Count} items, {shown} shown on the sheet";
+        if (missing.Count > 0)
         {
-            if (r.IsNewRow) continue;
-            var name = Convert.ToString(r.Cells["Name"].Value)?.Trim();
-            if (string.IsNullOrEmpty(name)) continue;
-            var credit = Parse.Money(Convert.ToString(r.Cells["Credit"].Value)) ?? 0;
-            var cash = Parse.Money(Convert.ToString(r.Cells["Cash"].Value)) ?? credit;
-            list.Add(new Garment
-            {
-                Id = r.Cells["Id"].Value is null ? 0 : Convert.ToInt64(r.Cells["Id"].Value),
-                Name = name,
-                HeSingular = Convert.ToString(r.Cells["He1"].Value)?.Trim() ?? "",
-                HePlural = Convert.ToString(r.Cells["He2"].Value)?.Trim() ?? "",
-                PriceCredit = credit, PriceCash = cash,
-                IsMain = r.Cells["Main"].Value is true,
-                Active = r.Cells["Show"].Value is not false,
-            });
+            _status.Text = $"{head}  ·  No Hebrew tag word for: {string.Join(", ", missing)} (their tag lines would be blank)";
+            _status.ForeColor = Theme.Warning;
         }
-        var missing = list.Where(g => g.Active && (g.HeSingular.Length == 0 || g.HePlural.Length == 0)).Select(g => g.Name).ToList();
-        if (missing.Count > 0 && Ask.Show(FindForm(), "These items have no Hebrew name, so their tag lines would be blank:\n\n" + string.Join(", ", missing) + "\n\nSave anyway?",
-                "Price list", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-        App.Db.SaveGarments(list);
-        App.Reload();
-        OnShown();
-        Toast.Show(FindForm(), "Price list saved");
+        else
+        {
+            _status.Text = $"{head}  ·  Every shown item has its Hebrew tag words  ·  Saved";
+            _status.ForeColor = Theme.Muted;
+        }
+    }
+
+    // ------------------------------------------------------------------ painting
+
+    static RectangleF CheckBox(Rectangle cell)
+    {
+        float bs = S(20f);
+        return new RectangleF(cell.X + (cell.Width - bs) / 2f, cell.Y + (cell.Height - bs) / 2f, bs, bs);
+    }
+
+    void PaintCell(object sender, DataGridViewCellPaintingEventArgs e)
+    {
+        if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
+        var g = e.Graphics;
+        if (e.RowIndex >= _items.Count)
+        {
+            // the add line: a faint hint in the name cell
+            if (e.ColumnIndex != (int)C.Name || !string.IsNullOrEmpty(Convert.ToString(e.Value))) return;
+            e.Paint(e.CellBounds, DataGridViewPaintParts.All);
+            var r = Rectangle.Inflate(e.CellBounds, -S(8), 0);
+            Icons.Draw(g, "plus", new RectangleF(r.X, r.Y + (r.Height - S(14f)) / 2f, S(14f), S(14f)), Theme.Faint, 1.8f);
+            TextRenderer.DrawText(g, "Type a new item", Theme.Small, new Rectangle(r.X + S(20), r.Y, r.Width - S(20), r.Height), Theme.Faint,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+            e.Handled = true;
+            return;
+        }
+        if (!IsCheck(e.ColumnIndex)) return;
+        e.Paint(e.CellBounds, DataGridViewPaintParts.Background | DataGridViewPaintParts.Border | DataGridViewPaintParts.SelectionBackground | DataGridViewPaintParts.Focus);
+        var item = _items[e.RowIndex];
+        bool on = e.ColumnIndex == (int)C.Main ? item.IsMain : item.Active;
+        var st = g.Save();
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var box = CheckBox(e.CellBounds);
+        using (var path = Theme.Rounded(box, S(6f)))
+        {
+            if (on) { using var b = Theme.Gradient(box, Theme.Accent, Theme.Accent2, angle: 45f); g.FillPath(b, path); }
+            else { using var b = new SolidBrush(Color.White); g.FillPath(b, path); using var p = new Pen(Color.FromArgb(188, 204, 212), S(1.2f)); g.DrawPath(p, path); }
+        }
+        if (on) Icons.Draw(g, "check", RectangleF.Inflate(box, -S(3f), -S(3f)), Color.White, 2.2f);
+        g.Restore(st);
+        e.Handled = true;
     }
 }
