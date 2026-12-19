@@ -42,6 +42,18 @@ Batch 2 (Raf's list, commanded 2026-12-16), all done in the "Batch upgrade 2" co
 10. [x] Shortcuts programmable in Settings > Keyboard shortcuts.
 11. [x] Tested on a fresh install under Wine at 100 % and 150 %; self-scored 9/10.
 
+Batch 3 (Raf's list, commanded 2026-12-19, "make new version of manager with these features"):
+1. [ ] Credit tags print "/" instead of "y" in the card info (e.g. 05y28 -> 05/28).
+2. [ ] A Credit line with an empty ID prints with customer 1's details.
+3. [ ] אחראי always gets one suit and nothing else (fixed in the panel).
+4. [ ] Shortcuts for next week and previous week.
+5. [ ] Color-blind setting: stronger colours, safe for red-green colour blindness, plus symbols (not colour alone).
+6. [ ] Books opens without lag; the whole UI feels instant.
+7. [ ] Dated price changes: a new price starts from a date, so past weeks keep their prices (option to change all weeks).
+8. [ ] Lines-per-week setting works below 9 (and without a restart).
+9. [ ] A second copy of the app can run with other books (Mayfair), with its own data; the same books can't open twice.
+10. [ ] Re-evaluate the bundled .NET runtime vs a smaller exe, and recommend one.
+
 Next batch: (empty, add Raf's requests here)
 
 ## Decisions and gotchas
