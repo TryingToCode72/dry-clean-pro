@@ -3,6 +3,7 @@ namespace DryCleanPro.UI;
 /// <summary>
 /// The app's keyboard shortcuts. Every one can be changed in Settings > Keyboard shortcuts; the defaults are Ctrl+number.
 /// Saved in the settings table as "key.&lt;id&gt;" (Keys as a number, 0 = no shortcut).
+/// Previous / next week are Ctrl+PgUp / Ctrl+PgDn, like moving between sheets in Excel.
 /// </summary>
 public static class Shortcuts
 {
@@ -18,6 +19,8 @@ public static class Shortcuts
         new("sheet.find", "Find a customer for a Credit line", "Weekly sheet", Keys.Control | Keys.D6),
         new("sheet.panel", "Week details panel", "Weekly sheet", Keys.Control | Keys.D7),
         new("sheet.newweek", "New week", "Weekly sheet", Keys.Control | Keys.D8),
+        new("sheet.prevweek", "Previous week", "Weekly sheet", Keys.Control | Keys.PageUp),
+        new("sheet.nextweek", "Next week", "Weekly sheet", Keys.Control | Keys.PageDown),
         new("sheet.print", "Check and print tags", "Weekly sheet", Keys.Control | Keys.P),
         new("edit.undo", "Undo", "Editing", Keys.Control | Keys.Z),
         new("edit.redo", "Redo", "Editing", Keys.Control | Keys.Y),

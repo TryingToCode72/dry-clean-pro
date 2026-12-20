@@ -10,6 +10,9 @@ public class MainForm : Form
     readonly Panel _railSpace;
     readonly Dictionary<string, Page> _pages = new();
     Page _current;
+    /// <summary>The page a rebuilt window opens on (e.g. Settings after the colours changed).</summary>
+    public static string StartPage;
+    static (Rectangle Bounds, FormWindowState State)? _keep;
 
     public MainForm()
     {
@@ -22,6 +25,14 @@ public class MainForm : Form
         Size = Sz(1500, 900);
         StartPosition = FormStartPosition.CenterScreen;
         WindowState = FormWindowState.Maximized;
+        if (_keep is { } k)
+        {
+            // rebuilt (e.g. new colours): same place and size as before
+            StartPosition = FormStartPosition.Manual;
+            Bounds = k.Bounds;
+            WindowState = k.State;
+            _keep = null;
+        }
         KeyPreview = true;
         DoubleBuffered = true;
         if (Brand.AppIcon != null) Icon = Brand.AppIcon;
@@ -34,6 +45,7 @@ public class MainForm : Form
         _sidebar.Add("prices", "prices", "Price list", "go.prices");
         _sidebar.Add("settings", "settings", "Settings", "go.settings");
         _sidebar.LockRequested += Lock;
+        _sidebar.BooksRequested += p => BooksMenu(p);
         Shortcuts.Changed += () => _sidebar.Invalidate();
         // the rail's space; the menu itself floats on top and pops out over the page
         _railSpace = new Panel { Dock = DockStyle.Left, Width = Sidebar.Rail, BackColor = Theme.SidebarTop };
@@ -67,8 +79,11 @@ public class MainForm : Form
         Shown += (s, e) =>
         {
             _sidebar.SetBounds(0, 0, _sidebar.Width, ClientSize.Height);
-            ShowPage("sheet");
-            ((SheetPage)_pages["sheet"]).FocusSheet();
+            var start = StartPage ?? "sheet";
+            StartPage = null;
+            ShowPage(start);
+            if (start == "sheet") ((SheetPage)_pages["sheet"]).FocusSheet();
+            else Toast.Show(this, "Settings saved, colours changed");
             Security.WatchIdle(Lock);
         };
     }
@@ -95,9 +110,53 @@ public class MainForm : Form
 
     public void RefreshShopName()
     {
-        var n = App.Db.Get("shop_name");
-        _sidebar.ShopName = string.IsNullOrWhiteSpace(n) ? "Best Clean" : n;
-        Text = _sidebar.ShopName;
+        _sidebar.ShopName = App.ShopName;
+        _sidebar.BooksName = App.BooksName;
+        Text = App.WindowTitle;
+    }
+
+    /// <summary>Builds the window again (same session, no PIN), e.g. after the colours changed.</summary>
+    public void Rebuild()
+    {
+        _current?.Validate();
+        _keep = (WindowState == FormWindowState.Normal ? Bounds : RestoreBounds, WindowState == FormWindowState.Minimized ? FormWindowState.Normal : WindowState);
+        Program.RebuildWindow = true;
+        Close();
+    }
+
+    /// <summary>The "Other books" menu: open another set of books in its own window, or make a new one.</summary>
+    public void BooksMenu(Point screen)
+    {
+        var items = new List<Menus.Item>();
+        if (App.BooksName != null)
+            items.Add(new Menus.Item("Open the main books", "books", null, () => App.OpenBooksWindow(null), Hint: "In a new window"));
+        foreach (var name in App.OtherBooks().Where(n => n != App.BooksName))
+            items.Add(new Menus.Item($"Open {name} books", "folder", null, () => App.OpenBooksWindow(name), Hint: "In a new window, with its own data"));
+        if (items.Count > 0) items.Add(Menus.Sep);
+        items.Add(new Menus.Item("New books…", "plus", null, NewBooks, Hint: "E.g. Mayfair: its own weeks, customers and totals"));
+        Menus.ShowAt(this, screen, items);
+    }
+
+    void NewBooks()
+    {
+        var name = new TextBox { Width = S(220), Font = Theme.Body, PlaceholderText = "e.g. Mayfair", MaxLength = 40 };
+        while (true)
+        {
+            if (!Ask.Fields(this, "New books", "Another set of books with its own weeks, customers and totals, in its own window. " +
+                    "Both windows can be open at the same time. It starts with this price list, PIN and settings.", "Create and open", ("Name", name))) return;
+            var n = name.Text.Trim();
+            if (n.Length == 0) continue;
+            if (App.OtherBooks().Any(x => x.Equals(n, StringComparison.CurrentCultureIgnoreCase)) || Directory.Exists(App.BooksFolder(n)))
+            {
+                if (Ask.Show(this, $"There are already books called {n}. Open them?", "New books", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                    App.OpenBooksWindow(Path.GetFileName(App.BooksFolder(n)));
+                return;
+            }
+            App.CreateBooks(n);
+            App.OpenBooksWindow(Path.GetFileName(App.BooksFolder(n)));
+            Toast.Show(this, $"{n} books open in a new window");
+            return;
+        }
     }
 
     public void UpdateTitle()
@@ -139,51 +198,19 @@ public class MainForm : Form
         var old = _current;
         _current = page;
         _sidebar.Select(key);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         page.OnShown();
         _header.Set(page.Title, page.Subtitle);
         _header.SetStats(page.HeaderStats);
 
-        // Fade the new page in over a snapshot of it: one bitmap, a handful of frames, then the real page.
-        if (old == null || !Anim.Enabled || _content.Width < 10)
-        {
-            if (old != null) old.Visible = false;
-            page.Visible = true;
-            page.BringToFront();
-            return;
-        }
+        // Instant: the page is already built, so it is just shown. (A fade used to snapshot the whole page first,
+        // which cost more than the switch itself on a slow PC.)
+        _content.SuspendLayout();
         page.Visible = true;
         page.BringToFront();
-        var shot = new Bitmap(_content.Width, _content.Height);
-        page.DrawToBitmap(shot, new Rectangle(0, 0, shot.Width, shot.Height));
-        old.Visible = false;
-        var cover = new FadeCover(shot) { Dock = DockStyle.Fill };
-        _content.Controls.Add(cover);
-        cover.BringToFront();
-        Anim.Run(_content, 220, p => { cover.Progress = p; cover.Invalidate(); },
-            () => { _content.Controls.Remove(cover); cover.Dispose(); shot.Dispose(); });
-    }
-
-    /// <summary>Draws the page snapshot sliding up a few pixels and fading in.</summary>
-    sealed class FadeCover : Control
-    {
-        readonly Bitmap _shot;
-        public float Progress;
-        public FadeCover(Bitmap shot)
-        {
-            _shot = shot;
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
-        }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            g.Clear(Theme.Bg);
-            g.CompositingQuality = CompositingQuality.HighSpeed;
-            g.InterpolationMode = InterpolationMode.NearestNeighbor;
-            using var ia = new System.Drawing.Imaging.ImageAttributes();
-            ia.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix { Matrix33 = Progress });
-            int dy = (int)((1 - Progress) * S(14));
-            g.DrawImage(_shot, new Rectangle(0, dy, _shot.Width, _shot.Height), 0, 0, _shot.Width, _shot.Height, GraphicsUnit.Pixel, ia);
-        }
+        if (old != null) old.Visible = false;
+        _content.ResumeLayout();
+        Perf.Log("page " + key, clock);
     }
 }
 
@@ -284,12 +311,14 @@ public class Sidebar : Control
     int _selected = -1, _hover = -1;
     float _indicatorY = -1, _hoverAlpha;
     string _shop = "Best Clean";
-    bool _pinned, _open, _lockHot;
+    bool _pinned, _open, _lockHot, _booksHot;
+    string _books;
     readonly object _hoverKey = new();
     readonly System.Windows.Forms.Timer _hoverTimer = new() { Interval = 140 };
     public event Action<string> Navigate;
     public event Action<bool> PinnedChanged;
     public event Action LockRequested;
+    public event Action<Point> BooksRequested;
     static int Top0 => S(104);
     static int ItemH => S(46);
     static int Gap => S(4);
@@ -344,12 +373,15 @@ public class Sidebar : Control
         base.OnKeyDown(e);
     }
     public string ShopName { get => _shop; set { _shop = value; Invalidate(); } }
+    /// <summary>Name of the other books this window has open (null for the main books): shown under the shop name.</summary>
+    public string BooksName { get => _books; set { _books = value; Invalidate(); } }
     public void Add(string key, string icon, string text, string command) => _items.Add(new Item(key, icon, text, command));
 
     Rectangle ItemRect(int i) => new(S(10), Top0 + i * (ItemH + Gap), Width - S(20), ItemH);
     Rectangle PinRect => new(S(14), Height - S(44), Width - S(28), S(30));
     Rectangle LockRect => new(S(10), Height - S(96), Width - S(20), S(42));
-    RectangleF KeysCard => new(S(14), Height - S(306), Width - S(28), S(194));
+    Rectangle BooksRect => new(S(10), Height - S(142), Width - S(20), S(42));
+    RectangleF KeysCard => new(S(14), Height - S(352), Width - S(28), S(194));
     bool KeysCardFits => KeysCard.Y > ItemRect(_items.Count - 1).Bottom + S(12);
 
     public void Select(string key)
@@ -366,9 +398,9 @@ public class Sidebar : Control
     {
         int h = -1;
         for (int i = 0; i < _items.Count; i++) if (ItemRect(i).Contains(e.Location)) h = i;
-        bool lockHot = LockRect.Contains(e.Location);
-        Cursor = h >= 0 || lockHot || (T > 0.9f && PinRect.Contains(e.Location)) ? Cursors.Hand : Cursors.Default;
-        if (lockHot != _lockHot) { _lockHot = lockHot; Invalidate(); }
+        bool lockHot = LockRect.Contains(e.Location), booksHot = BooksRect.Contains(e.Location);
+        Cursor = h >= 0 || lockHot || booksHot || (T > 0.9f && PinRect.Contains(e.Location)) ? Cursors.Hand : Cursors.Default;
+        if (lockHot != _lockHot || booksHot != _booksHot) { _lockHot = lockHot; _booksHot = booksHot; Invalidate(); }
         if (h != _hover)
         {
             _hover = h;
@@ -376,7 +408,7 @@ public class Sidebar : Control
         }
         base.OnMouseMove(e);
     }
-    protected override void OnMouseLeave(EventArgs e) { _hover = -1; _lockHot = false; Invalidate(); _hoverTimer.Stop(); _hoverTimer.Start(); base.OnMouseLeave(e); }
+    protected override void OnMouseLeave(EventArgs e) { _hover = -1; _lockHot = false; _booksHot = false; Invalidate(); _hoverTimer.Stop(); _hoverTimer.Start(); base.OnMouseLeave(e); }
     protected override void OnMouseClick(MouseEventArgs e)
     {
         for (int i = 0; i < _items.Count; i++)
@@ -386,6 +418,13 @@ public class Sidebar : Control
                 if (!_pinned) { _open = false; Expand(false); }
             }
         if (LockRect.Contains(e.Location)) { if (!_pinned) { _open = false; Expand(false); } LockRequested?.Invoke(); return; }
+        if (BooksRect.Contains(e.Location))
+        {
+            var at = PointToScreen(new Point((_pinned ? Width : Rail) + S(6), BooksRect.Y));
+            if (!_pinned) { _open = false; Expand(false); }
+            BooksRequested?.Invoke(at);
+            return;
+        }
         if (T > 0.9f && PinRect.Contains(e.Location)) { Pinned = !_pinned; PinnedChanged?.Invoke(_pinned); }
         base.OnMouseClick(e);
     }
@@ -416,7 +455,8 @@ public class Sidebar : Control
         if (t > 0.05f)
         {
             TextRenderer.DrawText(g, _shop, LogoFont, new Rectangle(S(66), S(22), Width - S(72), S(24)), Fade(Color.White, t), TextFormatFlags.EndEllipsis);
-            TextRenderer.DrawText(g, "Orders · Tags · Books", Theme.Small, new Rectangle(S(68), S(46), Width - S(74), S(20)), Fade(Theme.SidebarText, t), TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(g, _books == null ? "Orders · Tags · Books" : "Other books · own data", Theme.Small, new Rectangle(S(68), S(46), Width - S(74), S(20)),
+                Fade(_books == null ? Theme.SidebarText : Theme.AccentBright, t), TextFormatFlags.EndEllipsis);
         }
 
         // hover and the sliding gradient highlight
@@ -460,6 +500,15 @@ public class Sidebar : Control
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             }
         }
+
+        // other books: always there, also on the slim rail
+        var br = BooksRect;
+        if (_booksHot) using (var hp = Theme.Rounded(br, S(10f))) using (var hb = new SolidBrush(Color.FromArgb(34, 255, 255, 255))) g.FillPath(hb, hp);
+        var booksFg = _booksHot ? Color.White : Theme.SidebarText;
+        Icons.Draw(g, "folder", new RectangleF(Rail / 2f - ic / 2, br.Y + br.Height / 2f - ic / 2, ic, ic), booksFg, 1.9f);
+        if (t > 0.15f)
+            TextRenderer.DrawText(g, "Other books…", Theme.Body, new Rectangle(S(58), br.Y, br.Right - S(58), br.Height), Fade(booksFg, (t - 0.15f) / 0.85f),
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
         // lock button: always there, also on the slim rail
         var lr = LockRect;

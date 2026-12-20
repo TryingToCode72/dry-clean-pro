@@ -352,7 +352,7 @@ public class SheetGrid : DataGridView
     }
 
     /// <summary>Height that shows every row without an inner scrollbar.</summary>
-    public int FullHeight => ColumnHeadersHeight + Rows.Cast<DataGridViewRow>().Sum(r => r.Height) + 2;
+    public int FullHeight => (ColumnHeadersVisible ? ColumnHeadersHeight : 0) + Rows.Cast<DataGridViewRow>().Sum(r => r.Height) + 2;
 
     // Enter: move down like Excel (also when not editing). Tab / Shift+Tab: move across, wrapping to the next row.
     protected override bool ProcessDialogKey(Keys keyData)

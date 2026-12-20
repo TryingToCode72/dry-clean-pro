@@ -52,7 +52,9 @@ public class SectionView : Panel
     Week _week;
     List<OrderRow> _rows = new();
     List<Garment> _cols = new();
-    readonly int _minRows;
+    /// <summary>Every garment at this week's prices (dated price changes).</summary>
+    List<Garment> _prices = new();
+    int _minRows;
     bool _sizing;
 
     /// <summary>Raised after any change, so the totals can be recalculated.</summary>
@@ -62,6 +64,8 @@ public class SectionView : Panel
     static readonly Font TotalFont = new(Theme.FontName, 10f, FontStyle.Bold);
     public SheetGrid Grid => _grid;
     public Section Section => _section;
+    /// <summary>Lines the table always shows (Settings > Weekly sheet). Takes effect at the next Bind.</summary>
+    public int MinRows { get => _minRows; set => _minRows = Math.Max(1, value); }
 
     static AutoCompleteStringCollection _names;
     static AutoCompleteStringCollection Names
@@ -80,7 +84,7 @@ public class SectionView : Panel
     public SectionView(Section section, int minRows)
     {
         _section = section;
-        _minRows = minRows;
+        _minRows = Math.Max(1, minRows);
         BackColor = Color.White;
         Padding = new Padding(0);
         _title = new SectionHeader(section) { Dock = DockStyle.Top, Height = S(46) };
@@ -143,8 +147,8 @@ public class SectionView : Panel
         {
             if (e.RowIndex < 0 || e.RowIndex >= _rows.Count) return;
             var r = _rows[e.RowIndex];
-            if (Kind(e.ColumnIndex) == ColKind.Price && Calc.HasManualPrice(r, App.Garments))
-                e.ToolTipText = $"Typed by hand. Calculated price is {App.Money(Calc.Calculated(r, App.Garments))}. Clear the cell to use the calculated price.";
+            if (Kind(e.ColumnIndex) == ColKind.Price && Calc.HasManualPrice(r, _prices))
+                e.ToolTipText = $"Typed by hand. Calculated price is {App.Money(Calc.Calculated(r, _prices))}. Clear the cell to use the calculated price.";
             if (Kind(e.ColumnIndex) == ColKind.IdPhone && _section == Section.Credit)
                 e.ToolTipText = "Customer ID. Type a name and the ID fills itself in; or double-click / " + FindKeys + " to look a customer up.";
         };
@@ -291,12 +295,12 @@ public class SectionView : Panel
         if (Kind(col) == ColKind.Price && row < _rows.Count)
         {
             var r = _rows[row];
-            return r.IsEmpty ? "" : Calc.Price(r, App.Garments).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+            return r.IsEmpty ? "" : Calc.Price(r, _prices).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
         }
         if (Kind(col) == ColKind.Price && _grid.IsFooter(row))
         {
             var t = new Totals();
-            foreach (var r in _rows) t.Add(r, App.Garments);
+            foreach (var r in _rows) t.Add(r, _prices);
             return t.Price.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
         }
         if (Kind(col) == ColKind.Count && row < _rows.Count && _rows[row].IsEmpty) return "";
@@ -315,6 +319,7 @@ public class SectionView : Panel
     {
         _week = week;
         _cols = cols;
+        _prices = App.GarmentsFor(week);
         _rows = week.Rows.Where(r => r.Section == _section).OrderBy(r => r.Position).ToList();
         BuildColumns();
         EnsureBlankRows(render: false);
@@ -361,8 +366,12 @@ public class SectionView : Panel
                     if (k == 0) cell.Style.ForeColor = Theme.Faint;
                     break;
                 case ColKind.Price:
-                    cell.Value = empty ? "" : App.Money(Calc.Price(r, App.Garments));
-                    if (Calc.HasManualPrice(r, App.Garments)) { cell.Style.BackColor = Color.FromArgb(255, 241, 222); cell.Style.ForeColor = Color.FromArgb(194, 65, 12); }
+                    cell.Value = empty ? "" : App.Money(Calc.Price(r, _prices));
+                    if (Calc.HasManualPrice(r, _prices))
+                    {
+                        cell.Style.BackColor = Theme.ManualBg; cell.Style.ForeColor = Theme.ManualInk;
+                        cell.Value = Theme.Flag((string)cell.Value, 0);   // colour-blind mode: a dot marks a typed price too
+                    }
                     break;
                 case ColKind.Notes: cell.Value = r.Notes; break;
                 case ColKind.Lookup: RenderLookup(r, cell); break;
@@ -375,19 +384,23 @@ public class SectionView : Panel
         if (r.IsEmpty) { cell.Value = ""; return; }
         if (r.CustomerId is not long id)
         {
-            cell.Value = string.IsNullOrWhiteSpace(r.IdPhone) ? (CustomerLookup.Candidates(r.Name, App.Customers.Values).Count > 0 ? $"pick the customer ({FindKeys})" : "not on file yet") : "ID must be a number";
-            cell.Style.ForeColor = string.IsNullOrWhiteSpace(r.IdPhone) ? Theme.Muted : Theme.Danger;
+            bool blank = string.IsNullOrWhiteSpace(r.IdPhone);
+            cell.Value = blank
+                ? (CustomerLookup.Candidates(r.Name, App.Customers.Values).Count > 0 ? $"pick the customer ({FindKeys})"
+                    : App.Customers.ContainsKey(TagBuilder.BlankIdCustomer) ? $"no ID: prints as customer {TagBuilder.BlankIdCustomer}" : "not on file yet")
+                : Theme.Flag("ID must be a number", -1);
+            cell.Style.ForeColor = blank ? Theme.Muted : Theme.Danger;
             return;
         }
         if (!App.Customers.TryGetValue(id, out var c))
         {
-            cell.Value = $"ID {id} is not on file";
+            cell.Value = Theme.Flag($"ID {id} is not on file", -1);
             cell.Style.ForeColor = Theme.Danger;
             return;
         }
         bool match = TagBuilder.NamesMatch(r.Name, c);
         var who = string.Join(" / ", new[] { c.NameHe, c.NameEn }.Where(x => !string.IsNullOrWhiteSpace(x)));
-        cell.Value = (match ? "" : "name differs: ") + who;
+        cell.Value = match ? who : Theme.Flag("name differs: " + who, 0);
         cell.Style.ForeColor = match ? Theme.Success : Theme.Warning;
     }
 
@@ -396,7 +409,7 @@ public class SectionView : Panel
         if (_grid.FooterRows == 0) return;
         int i = _grid.Rows.Count - 1;
         var t = new Totals();
-        foreach (var r in _rows) t.Add(r, App.Garments);
+        foreach (var r in _rows) t.Add(r, _prices);
         var row = _grid.Rows[i];
         row.ReadOnly = true;
         row.DefaultCellStyle.BackColor = Theme.AccentLight;
@@ -453,7 +466,7 @@ public class SectionView : Panel
             {
                 int n = SheetGrid.ParseCount(text);
                 if (r.Count(tag.GarmentId) == n) return false;
-                var calcBefore = Calc.Calculated(r, App.Garments);
+                var calcBefore = Calc.Calculated(r, _prices);
                 if (n == 0) r.Counts.Remove(tag.GarmentId); else r.Counts[tag.GarmentId] = n;
                 // a hand-typed price that equalled the old calculation follows the new count
                 if (r.PriceOverride == calcBefore) r.PriceOverride = null;
@@ -462,7 +475,7 @@ public class SectionView : Panel
             case ColKind.Price:
             {
                 decimal? v = Parse.Money(text);
-                if (v.HasValue && v.Value == Calc.Calculated(r, App.Garments)) v = null;
+                if (v.HasValue && v.Value == Calc.Calculated(r, _prices)) v = null;
                 if (r.PriceOverride == v) return false;
                 r.PriceOverride = v;
                 return true;

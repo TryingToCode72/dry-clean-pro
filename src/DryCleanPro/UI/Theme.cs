@@ -13,36 +13,93 @@ namespace DryCleanPro.UI;
 public static class Theme
 {
     // brand: "fresh press". Deep ink, clean water cyan → teal, a hint of mint. Chosen for a cleaner, not a generic purple SaaS.
-    public static readonly Color Accent = Color.FromArgb(14, 116, 144);     // cyan 700 (white text 5.4:1)
-    public static readonly Color Accent2 = Color.FromArgb(15, 118, 110);    // teal 700
-    public static readonly Color Accent3 = Color.FromArgb(5, 150, 105);     // emerald 600 (edge of the hero gradient)
-    public static readonly Color AccentBright = Color.FromArgb(6, 182, 212);// cyan 500 (glows, focus rings)
-    public static readonly Color AccentDark = Color.FromArgb(21, 94, 117);  // cyan 800
-    public static readonly Color AccentLight = Color.FromArgb(236, 254, 255);
-    public static readonly Color AccentSoft = Color.FromArgb(207, 250, 254);
-    public static readonly Color Money = Color.FromArgb(4, 120, 87);        // emerald 700, for cash
+    public static Color Accent = Color.FromArgb(14, 116, 144);     // cyan 700 (white text 5.4:1)
+    public static Color Accent2 = Color.FromArgb(15, 118, 110);    // teal 700
+    public static Color Accent3 = Color.FromArgb(5, 150, 105);     // emerald 600 (edge of the hero gradient)
+    public static Color AccentBright = Color.FromArgb(6, 182, 212);// cyan 500 (glows, focus rings)
+    public static Color AccentDark = Color.FromArgb(21, 94, 117);  // cyan 800
+    public static Color AccentLight = Color.FromArgb(236, 254, 255);
+    public static Color AccentSoft = Color.FromArgb(207, 250, 254);
+    public static Color Money = Color.FromArgb(4, 120, 87);        // emerald 700, for cash
 
     // surfaces
-    public static readonly Color Bg = Color.FromArgb(243, 247, 249);
-    public static readonly Color Card = Color.White;
-    public static readonly Color Border = Color.FromArgb(222, 231, 236);
-    public static readonly Color GridLine = Color.FromArgb(232, 238, 242);
-    public static readonly Color HeaderBg = Color.FromArgb(246, 250, 251);
+    public static Color Bg = Color.FromArgb(243, 247, 249);
+    public static Color Card = Color.White;
+    public static Color Border = Color.FromArgb(222, 231, 236);
+    public static Color GridLine = Color.FromArgb(232, 238, 242);
+    public static Color HeaderBg = Color.FromArgb(246, 250, 251);
 
     // sidebar
-    public static readonly Color Sidebar = Color.FromArgb(9, 33, 43);
-    public static readonly Color SidebarTop = Color.FromArgb(7, 24, 33);
-    public static readonly Color SidebarBottom = Color.FromArgb(10, 52, 62);
-    public static readonly Color SidebarHover = Color.FromArgb(20, 58, 70);
-    public static readonly Color SidebarText = Color.FromArgb(178, 206, 214);
+    public static Color Sidebar = Color.FromArgb(9, 33, 43);
+    public static Color SidebarTop = Color.FromArgb(7, 24, 33);
+    public static Color SidebarBottom = Color.FromArgb(10, 52, 62);
+    public static Color SidebarHover = Color.FromArgb(20, 58, 70);
+    public static Color SidebarText = Color.FromArgb(178, 206, 214);
 
     // text and states
-    public static readonly Color Text = Color.FromArgb(12, 30, 40);
-    public static readonly Color Muted = Color.FromArgb(90, 112, 124);      // 5:1 on white
-    public static readonly Color Faint = Color.FromArgb(190, 204, 211);
-    public static readonly Color Success = Color.FromArgb(4, 120, 87);
-    public static readonly Color Warning = Color.FromArgb(180, 83, 9);
-    public static readonly Color Danger = Color.FromArgb(190, 18, 60);
+    public static Color Text = Color.FromArgb(12, 30, 40);
+    public static Color Muted = Color.FromArgb(90, 112, 124);      // 5:1 on white
+    public static Color Faint = Color.FromArgb(190, 204, 211);
+    public static Color Success = Color.FromArgb(4, 120, 87);
+    public static Color Warning = Color.FromArgb(180, 83, 9);
+    public static Color Danger = Color.FromArgb(190, 18, 60);
+
+    // manual (hand-typed) price cells, missing info, rows to look at
+    public static Color ManualBg = Color.FromArgb(255, 241, 222);
+    public static Color ManualInk = Color.FromArgb(194, 65, 12);
+    public static Color NoteBg = Color.FromArgb(255, 251, 235);
+
+    /// <summary>Settings > Look: stronger colours that stay apart for red-green colour blindness, plus symbols next to them.</summary>
+    public static bool ColorBlind { get; private set; }
+
+    /// <summary>
+    /// Picks the colours before any window is made. The colour-blind set swaps green/red (which look alike to most colour-blind
+    /// people) for blue/orange-red, darkens grey text and lines, and makes the selection stand out. Checked with a deuteranopia
+    /// simulation: success, warning and danger stay clearly different.
+    /// </summary>
+    public static void ApplyPalette(bool colorBlind)
+    {
+        ColorBlind = colorBlind;
+        if (!colorBlind)
+        {
+            Accent = Color.FromArgb(14, 116, 144); Accent2 = Color.FromArgb(15, 118, 110); Accent3 = Color.FromArgb(5, 150, 105);
+            AccentBright = Color.FromArgb(6, 182, 212); AccentDark = Color.FromArgb(21, 94, 117);
+            AccentLight = Color.FromArgb(236, 254, 255); AccentSoft = Color.FromArgb(207, 250, 254);
+            Money = Color.FromArgb(4, 120, 87);
+            Border = Color.FromArgb(222, 231, 236); GridLine = Color.FromArgb(232, 238, 242);
+            Muted = Color.FromArgb(90, 112, 124); Faint = Color.FromArgb(190, 204, 211);
+            Success = Color.FromArgb(4, 120, 87); Warning = Color.FromArgb(180, 83, 9); Danger = Color.FromArgb(190, 18, 60);
+            ManualBg = Color.FromArgb(255, 241, 222); ManualInk = Color.FromArgb(194, 65, 12); NoteBg = Color.FromArgb(255, 251, 235);
+            return;
+        }
+        // blue for good / money in, vermilion for problems, dark gold for "look at this": the classic colour-blind safe trio
+        Accent = Color.FromArgb(0, 90, 181);         // strong blue (white text 7:1)
+        Accent2 = Color.FromArgb(0, 70, 150);
+        Accent3 = Color.FromArgb(0, 114, 178);
+        AccentBright = Color.FromArgb(0, 132, 255);
+        AccentDark = Color.FromArgb(0, 56, 122);
+        AccentLight = Color.FromArgb(232, 242, 255);
+        AccentSoft = Color.FromArgb(196, 222, 255);
+        Money = Color.FromArgb(0, 90, 181);
+        Border = Color.FromArgb(176, 190, 200);
+        GridLine = Color.FromArgb(200, 210, 218);
+        Muted = Color.FromArgb(62, 78, 88);          // 8:1 on white
+        Faint = Color.FromArgb(140, 156, 166);
+        Success = Color.FromArgb(0, 90, 181);
+        Warning = Color.FromArgb(140, 92, 0);         // dark gold
+        Danger = Color.FromArgb(204, 51, 0);          // vermilion
+        ManualBg = Color.FromArgb(255, 226, 160);
+        ManualInk = Color.FromArgb(110, 60, 0);
+        NoteBg = Color.FromArgb(255, 240, 190);
+    }
+
+    /// <summary>The status colours of either set, for the preview in Settings.</summary>
+    public static (Color success, Color warning, Color danger, Color manualBg, Color manualInk) Swatches(bool colorBlind) => colorBlind
+        ? (Color.FromArgb(0, 90, 181), Color.FromArgb(140, 92, 0), Color.FromArgb(204, 51, 0), Color.FromArgb(255, 226, 160), Color.FromArgb(110, 60, 0))
+        : (Color.FromArgb(4, 120, 87), Color.FromArgb(180, 83, 9), Color.FromArgb(190, 18, 60), Color.FromArgb(255, 241, 222), Color.FromArgb(194, 65, 12));
+
+    /// <summary>In colour-blind mode a figure also gets a symbol, so it never depends on colour alone: ▲ up/ok, ▼ down/problem, ● to check.</summary>
+    public static string Flag(string text, int sign) => !ColorBlind || string.IsNullOrEmpty(text) ? text : (sign > 0 ? "▲ " : sign < 0 ? "▼ " : "● ") + text;
 
     public const string FontName = "Segoe UI";
     public static readonly string SemiName = FontFamily.Families.Any(f => f.Name == "Segoe UI Semibold") ? "Segoe UI Semibold" : FontName;
@@ -841,7 +898,10 @@ public sealed class ColumnFitter
     readonly DataGridView _g;
     readonly string[] _drop;
     readonly Dictionary<DataGridViewColumn, int> _need = new();
+    readonly Dictionary<DataGridViewColumn, float> _weight = new();
     bool _busy;
+    /// <summary>A column that should take more (or less) of the spare room than its content alone asks for.</summary>
+    public ColumnFitter Weight(string column, float factor) { if (_g.Columns[column] is { } c) _weight[c] = factor; return this; }
     public ColumnFitter(DataGridView g, params string[] dropOrder)
     {
         _g = g; _drop = dropOrder;
@@ -880,7 +940,15 @@ public sealed class ColumnFitter
                 if (total <= room) break;
                 if (_g.Columns[name] is { Visible: true } c) { c.Visible = false; total -= _need.GetValueOrDefault(c, S(40)); }
             }
-            foreach (DataGridViewColumn c in _g.Columns) c.MinimumWidth = Math.Max(S(20), _need.GetValueOrDefault(c, S(40)));
+            // weights follow what each column needs, so the grid's fill never squeezes a column below its minimum
+            // (it overflows into a sideways scrollbar when it has to clamp one)
+            foreach (DataGridViewColumn c in _g.Columns)
+            {
+                int need = Math.Max(S(20), _need.GetValueOrDefault(c, S(40)));
+                c.MinimumWidth = need;
+                if (c.AutoSizeMode is DataGridViewAutoSizeColumnMode.Fill or DataGridViewAutoSizeColumnMode.NotSet && _g.AutoSizeColumnsMode == DataGridViewAutoSizeColumnsMode.Fill)
+                    c.FillWeight = need * (_weight.TryGetValue(c, out var w) ? w : 1f);
+            }
         }
         finally { _busy = false; }
     }

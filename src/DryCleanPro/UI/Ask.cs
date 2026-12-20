@@ -73,7 +73,9 @@ public sealed class Ask : Form
             foreach (var (label, input) in fields)
             {
                 var l = new Label { Text = label, AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, BackColor = Color.White };
-                var box = Theme.Box(input, Math.Max(S(110), input.Width + S(20)));
+                // a switch stands on its own; text inputs get the rounded box
+                Control box = input is Toggle ? input : Theme.Box(input, Math.Max(S(110), input.Width + S(20)));
+                if (input is Toggle) input.BackColor = Color.White;
                 box.Location = new Point(S(72) + labelW, fy);
                 l.Location = new Point(S(72), fy + (box.Height - l.PreferredHeight) / 2);
                 Controls.Add(l); Controls.Add(box);

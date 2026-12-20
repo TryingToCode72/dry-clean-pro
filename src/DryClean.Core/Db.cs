@@ -12,7 +12,8 @@ public class Db
     public Db(string path)
     {
         Path = path;
-        _cs = new SqliteConnectionStringBuilder { DataSource = path, ForeignKeys = true, Pooling = false }.ToString();
+        // pooled: opening a connection is then nearly free (it used to reopen the file for every read, which made pages lag)
+        _cs = new SqliteConnectionStringBuilder { DataSource = path, ForeignKeys = true, Pooling = true }.ToString();
         using var c = Open();
         Exec(c, @"
 PRAGMA journal_mode=WAL;
@@ -40,6 +41,9 @@ CREATE TABLE IF NOT EXISTS periods (
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, from_week INTEGER NOT NULL, to_week INTEGER NOT NULL,
   received TEXT NULL, received_date TEXT NULL, notes TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS ix_rows_week ON sheet_rows(week_id);
+CREATE TABLE IF NOT EXISTS price_changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, garment_id INTEGER NOT NULL REFERENCES garments(id) ON DELETE CASCADE,
+  from_date TEXT NOT NULL, price_credit TEXT NOT NULL, price_cash TEXT NOT NULL, UNIQUE(garment_id, from_date));
 ");
         if (Scalar<long>(c, "SELECT COUNT(*) FROM garments") == 0) SeedDefaults(c);
     }
@@ -106,10 +110,12 @@ CREATE INDEX IF NOT EXISTS ix_rows_week ON sheet_rows(week_id);
         return cmd;
     }
 
-    static int Exec(SqliteConnection c, string sql, params (string, object)[] ps)
+    int Exec(SqliteConnection c, string sql, params (string, object)[] ps)
     {
         using var cmd = Cmd(c, sql, ps);
-        return cmd.ExecuteNonQuery();
+        int n = cmd.ExecuteNonQuery();
+        Changed();
+        return n;
     }
 
     static T Scalar<T>(SqliteConnection c, string sql, params (string, object)[] ps)
@@ -128,12 +134,43 @@ CREATE INDEX IF NOT EXISTS ix_rows_week ON sheet_rows(week_id);
     static DateTime PDt(string s) => DateTime.ParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     // ------------------------------------------------------------------ settings
+    // settings are read all the time (every page, every grid redraw), so they are kept in memory and written through
+    Dictionary<string, string> _settings;
+    readonly object _lock = new();
+
+    Dictionary<string, string> Settings
+    {
+        get
+        {
+            lock (_lock)
+            {
+                if (_settings != null) return _settings;
+                var d = new Dictionary<string, string>();
+                using var c = Open();
+                using var cmd = Cmd(c, "SELECT key,value FROM settings");
+                using var r = cmd.ExecuteReader();
+                while (r.Read()) d[r.GetString(0)] = r.GetString(1);
+                return _settings = d;
+            }
+        }
+    }
+
+    /// <summary>Bumped on every change, so pages can tell whether what they show is still current.</summary>
+    public long Version { get; private set; }
+    void Changed() => Version++;
+
+    /// <summary>Forget everything kept in memory (after a backup was restored into the file).</summary>
+    public void Invalidate() { lock (_lock) _settings = null; Changed(); }
+
     public string Get(string key)
     {
-        using var c = Open();
-        return Scalar<string>(c, "SELECT value FROM settings WHERE key=$k", ("$k", key))
-               ?? (DefaultSettings.TryGetValue(key, out var d) ? d : "");
+        var all = Settings;
+        lock (_lock)
+            return all.TryGetValue(key, out var v) ? v : (DefaultSettings.TryGetValue(key, out var d) ? d : "");
     }
+
+    /// <summary>Every setting stored in the file.</summary>
+    public List<string> SettingKeys() { var all = Settings; lock (_lock) return all.Keys.ToList(); }
 
     public decimal GetDecimal(string key) => Parse.Money(Get(key)) ?? 0;
     public int GetInt(string key) => (int)GetDecimal(key);
@@ -141,8 +178,13 @@ CREATE INDEX IF NOT EXISTS ix_rows_week ON sheet_rows(week_id);
 
     public void Set(string key, string value)
     {
+        value ??= "";
+        var all = Settings;
+        lock (_lock) if (all.TryGetValue(key, out var old) && old == value) return;
         using var c = Open();
-        Exec(c, "INSERT INTO settings(key,value) VALUES($k,$v) ON CONFLICT(key) DO UPDATE SET value=$v", ("$k", key), ("$v", value ?? ""));
+        Exec(c, "INSERT INTO settings(key,value) VALUES($k,$v) ON CONFLICT(key) DO UPDATE SET value=$v", ("$k", key), ("$v", value));
+        lock (_lock) all[key] = value;
+        Changed();
     }
 
     // ------------------------------------------------------------------ garments
@@ -342,7 +384,39 @@ CREATE INDEX IF NOT EXISTS ix_rows_week ON sheet_rows(week_id);
         return w;
     }
 
-    public List<Week> AllWeeks() => WeekList().OrderBy(w => w.Number).ThenBy(w => w.Date).Select(w => GetWeek(w.Id)).ToList();
+    /// <summary>Every week with its rows, in three queries (not one round trip per week).</summary>
+    public List<Week> AllWeeks()
+    {
+        using var c = Open();
+        var weeks = new Dictionary<long, Week>();
+        using (var cmd = Cmd(c, "SELECT id,number,date,hebrew_date,notes,justified,justified_note,cut_percent FROM weeks"))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read())
+                weeks[r.GetInt64(0)] = new Week
+                {
+                    Id = r.GetInt64(0), Number = r.GetInt32(1), Date = PDt(r.GetString(2)), HebrewDate = r.GetString(3), Notes = r.GetString(4),
+                    JustifiedDiscrepancy = M(r.GetValue(5)), JustifiedNote = r.GetString(6), CutPercent = M(r.GetValue(7)),
+                };
+        var rows = new Dictionary<long, OrderRow>();
+        using (var cmd = Cmd(c, "SELECT id,week_id,section,position,name,id_phone,price_override,notes,picked_up FROM sheet_rows ORDER BY section, position, id"))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read())
+            {
+                if (!weeks.TryGetValue(r.GetInt64(1), out var w)) continue;
+                var row = new OrderRow
+                {
+                    Id = r.GetInt64(0), WeekId = w.Id, Section = (Section)r.GetInt32(2), Position = r.GetInt32(3), Name = r.GetString(4),
+                    IdPhone = r.GetString(5), PriceOverride = MN(r.GetValue(6)), Notes = r.GetString(7), PickedUp = r.GetInt64(8) == 1,
+                };
+                w.Rows.Add(row);
+                rows[row.Id] = row;
+            }
+        using (var cmd = Cmd(c, "SELECT row_id, garment_id, qty FROM row_counts"))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read())
+                if (rows.TryGetValue(r.GetInt64(0), out var row)) row.Counts[r.GetInt64(1)] = r.GetInt32(2);
+        return weeks.Values.OrderBy(w => w.Number).ThenBy(w => w.Date).ToList();
+    }
 
     public void DeleteWeek(long id)
     {
@@ -453,6 +527,37 @@ CREATE INDEX IF NOT EXISTS ix_rows_week ON sheet_rows(week_id);
     {
         using var c = Open();
         Exec(c, "DELETE FROM periods WHERE id=$id", ("$id", id));
+    }
+
+    // ------------------------------------------------------------------ dated prices
+    public List<PriceChange> PriceChanges()
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, "SELECT garment_id,from_date,price_credit,price_cash FROM price_changes ORDER BY garment_id, from_date");
+        using var r = cmd.ExecuteReader();
+        var list = new List<PriceChange>();
+        while (r.Read())
+            list.Add(new PriceChange { GarmentId = r.GetInt64(0), From = PDt(r.GetString(1)), Credit = M(r.GetValue(2)), Cash = M(r.GetValue(3)) });
+        return list;
+    }
+
+    /// <summary>The price list with every dated change: what each garment cost on any day.</summary>
+    public PriceBook PriceBook() => new(Garments(), PriceChanges());
+
+    /// <summary>Replaces all dated price changes (the price list saves, undo / redo).</summary>
+    public void SavePriceChanges(IEnumerable<PriceChange> changes)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        Exec(c, "DELETE FROM price_changes");
+        var ids = new HashSet<long>();
+        using (var cmd = Cmd(c, "SELECT id FROM garments"))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) ids.Add(r.GetInt64(0));
+        foreach (var p in changes.Where(p => ids.Contains(p.GarmentId)).GroupBy(p => (p.GarmentId, p.From.Date)).Select(g => g.Last()))
+            Exec(c, "INSERT INTO price_changes(garment_id,from_date,price_credit,price_cash) VALUES($g,$d,$c,$k)",
+                ("$g", p.GarmentId), ("$d", Dt(p.From)), ("$c", D(p.Credit)), ("$k", D(p.Cash)));
+        tx.Commit();
     }
 
     // ------------------------------------------------------------------ backup

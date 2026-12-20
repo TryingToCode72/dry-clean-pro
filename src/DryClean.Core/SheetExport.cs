@@ -147,7 +147,7 @@ public static class SheetExport
     }
 
     /// <summary>Writes a "Totals a-b" sheet like Totals Template: a card row and a cash row per week.</summary>
-    public static void WriteTotals(IXLWorksheet ws, Period p, IReadOnlyList<Week> weeks, IReadOnlyList<Garment> garments, decimal cutPercent, decimal historicReceived, decimal wePaid, decimal receivedSoFar)
+    public static void WriteTotals(IXLWorksheet ws, Period p, IReadOnlyList<Week> weeks, IReadOnlyList<Garment> garments, decimal cutPercent, decimal historicReceived, decimal wePaid, decimal receivedSoFar, PriceBook book = null)
     {
         var main = garments.Where(g => g.IsMain).ToList();
         int nCols = main.Count;
@@ -171,7 +171,7 @@ public static class SheetExport
         int lastDataRow = Math.Max(18, 2 + inPeriod.Count * 2);
         foreach (var w in inPeriod)
         {
-            var s = Calc.Summarize(w, garments, false);
+            var s = Calc.Summarize(w, book?.At(w.Date) ?? garments, false);
             foreach (var (sec, t) in new[] { (Section.Credit, s.Credit), (Section.Cash, s.Cash) })
             {
                 if (sec == Section.Credit) ws.Cell(row, weekCol).Value = w.Number;
@@ -246,7 +246,8 @@ public static class SheetExport
     public static void ExportWorkbook(Db db, string path, WorkbookOptions options = null)
     {
         options ??= new WorkbookOptions();
-        var garments = db.Garments();
+        var book = db.PriceBook();
+        var garments = book.Garments;
         var weeks = db.AllWeeks();
         var periods = db.Periods();
         // Totals sheets are worked out from every week, so a period is right even when its week sheets are left out.
@@ -267,9 +268,9 @@ public static class SheetExport
         }
         foreach (var p in periodSheets)
             WriteTotals(wb.Worksheets.Add(Unique(p.Name.StartsWith("Totals") ? p.Name : "Totals " + p.Name)), p, weeks, garments, cut, historic, db.GetDecimal("we_paid"),
-                periods.Where(x => x.ToWeek <= p.ToWeek).Sum(x => x.Received ?? 0));
+                periods.Where(x => x.ToWeek <= p.ToWeek).Sum(x => x.Received ?? 0), book);
         foreach (var w in weekSheets)
-            WriteWeek(wb.Worksheets.Add(Unique(SheetName(w, periods))), w, garments, incResp);
+            WriteWeek(wb.Worksheets.Add(Unique(SheetName(w, periods))), w, book.At(w.Date), incResp);
         if (options.Prices) WritePrices(wb.Worksheets.Add(Unique("Prices")), garments);
         if (options.Customers) WritePersonalInfo(wb.Worksheets.Add(Unique("Personal Info Main")), db.Customers(), options.CardInfo);
         if (wb.Worksheets.Count == 0) wb.Worksheets.Add("Empty");

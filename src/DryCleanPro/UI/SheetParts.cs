@@ -169,7 +169,7 @@ public class ResponsiblePanel : Panel
         _grid.SetCellText = (r, c, t) => c == 1 && SetText(r, t);
         _grid.CellsChanged = rows => Save();
         _grid.RawText = Raw;
-        _grid.CellBeginEdit += (s, e) => { if (IsPriceRow(e.RowIndex)) _grid.Rows[e.RowIndex].Cells[1].Value = Raw(e.RowIndex, 1); };
+        _grid.CellBeginEdit += (s, e) => { if (e.RowIndex != NameRow) e.Cancel = true; };
         _grid.CellEndEdit += (s, e) =>
         {
             var text = Convert.ToString(_grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value) ?? "";
@@ -207,24 +207,51 @@ public class ResponsiblePanel : Panel
         TextRenderer.DrawText(g, "person in charge", Theme.Small, Pt(32, 40), Theme.Muted, TextFormatFlags.NoPrefix);
     }
 
-    int NameRow => 0;
-    int PriceRow => _cols.Count + 1;
+    // The אחראי always gets one suit and nothing else (Raf's rule), so the panel only asks for the name.
+    const int NameRow = 0, SuitRow = 1, PriceRow = 2;
     public bool IsPriceRow(int row) => row == PriceRow;
+    Garment _suit;
+
+    /// <summary>The suits column: the main garment called Suits, else the first main one.</summary>
+    static Garment SuitOf(List<Garment> garments) =>
+        garments.FirstOrDefault(g => g.IsMain && g.Name.Equals("Suits", StringComparison.OrdinalIgnoreCase))
+        ?? garments.FirstOrDefault(g => g.IsMain && g.Active) ?? garments.FirstOrDefault();
+
+    /// <summary>True when the line is exactly one suit (no other pieces, no typed price).</summary>
+    bool IsOneSuit(OrderRow r) => _suit != null && r.Counts.Where(k => k.Value != 0).All(k => k.Key == _suit.Id) && r.Count(_suit.Id) == 1 && r.PriceOverride == null;
+
+    void MakeOneSuit(OrderRow r)
+    {
+        r.Counts.Clear();
+        if (_suit != null) r.Counts[_suit.Id] = 1;
+        r.PriceOverride = null;
+    }
 
     public void Bind(Week week, List<Garment> cols)
     {
         _week = week;
         _cols = cols;
+        _suit = SuitOf(App.GarmentsFor(week));
         var all = week.Rows.Where(r => r.Section == Section.Responsible).OrderBy(r => r.Position).ToList();
-        _row = all.FirstOrDefault() ?? new OrderRow { Section = Section.Responsible, WeekId = week.Id, Position = 0 };
-        _more.Visible = all.Count > 1;
-        _more.Text = all.Count > 1 ? $"+{all.Count - 1} more {Hebrew.Responsible} lines in this week (kept, and counted as before)." : "";
+        _row = all.FirstOrDefault();
+        if (_row == null) { _row = new OrderRow { Section = Section.Responsible, WeekId = week.Id, Position = 0 }; MakeOneSuit(_row); }
+        bool odd = !IsOneSuit(_row);
+        _more.Visible = all.Count > 1 || odd;
+        _more.Text = all.Count > 1 ? $"+{all.Count - 1} more {Hebrew.Responsible} lines in this week (kept, and counted as before)."
+            : odd ? $"This week's {Hebrew.Responsible} line has other pieces from before. Typing a name sets it to one suit." : "";
         _binding = true;
         _grid.Rows.Clear();
-        _grid.Rows.Add(cols.Count + 2);
-        _grid.Rows[0].Cells[0].Value = "Name";
-        for (int i = 0; i < cols.Count; i++) _grid.Rows[1 + i].Cells[0].Value = cols[i].Name;
+        _grid.Rows.Add(3);
+        _grid.Rows[NameRow].Cells[0].Value = "Name";
+        _grid.Rows[SuitRow].Cells[0].Value = "Gets";
         _grid.Rows[PriceRow].Cells[0].Value = "Price";
+        foreach (int r in new[] { SuitRow, PriceRow })
+        {
+            var c = _grid.Rows[r].Cells[1];
+            c.ReadOnly = true;
+            c.Style.ForeColor = Theme.Muted;
+            c.Style.SelectionForeColor = Theme.Text;
+        }
         _grid.Rows[PriceRow].Cells[1].Style.Font = new Font(Theme.FontName, 10f, FontStyle.Bold);
         _grid.Height = _grid.FullHeight;
         _notes.Text = _row.Notes ?? "";
@@ -236,49 +263,29 @@ public class ResponsiblePanel : Panel
     {
         if (_row == null) return;
         _grid.Rows[NameRow].Cells[1].Value = _row.Name;
-        for (int i = 0; i < _cols.Count; i++)
-        {
-            int k = _row.Count(_cols[i].Id);
-            _grid.Rows[1 + i].Cells[1].Value = k == 0 ? "" : k.ToString();
-        }
+        var pieces = _row.Counts.Where(k => k.Value != 0).ToList();
+        _grid.Rows[SuitRow].Cells[1].Value = IsOneSuit(_row) || pieces.Count == 0 ? "1 suit (always)"
+            : string.Join(", ", pieces.Select(k => $"{k.Value} {App.GarmentsFor(_week).FirstOrDefault(g => g.Id == k.Key)?.Name ?? "?"}"));
         var price = _grid.Rows[PriceRow].Cells[1];
-        price.Value = _row.IsEmpty ? "" : App.Money(Calc.Price(_row, App.Garments));
-        bool manual = Calc.HasManualPrice(_row, App.Garments);
-        price.Style.BackColor = manual ? Color.FromArgb(255, 241, 222) : Color.Empty;
-        price.Style.ForeColor = manual ? Color.FromArgb(194, 65, 12) : Color.Empty;
+        price.Value = _row.IsEmpty ? "" : App.Money(Calc.Price(_row, App.GarmentsFor(_week)));
     }
 
     string Raw(int row, int col)
     {
         if (col == 0 || row < 0 || row >= _grid.Rows.Count) return Convert.ToString(_grid.Rows[Math.Max(0, row)].Cells[0].Value) ?? "";
-        if (row == PriceRow) return _row == null || _row.IsEmpty ? "" : Calc.Price(_row, App.Garments).ToString("0.##", CultureInfo.InvariantCulture);
+        if (row == PriceRow) return _row == null || _row.IsEmpty ? "" : Calc.Price(_row, App.GarmentsFor(_week)).ToString("0.##", CultureInfo.InvariantCulture);
+        if (row == SuitRow) return _row == null ? "" : _row.Pieces.ToString(CultureInfo.InvariantCulture);
         return Convert.ToString(_grid.Rows[row].Cells[1].Value) ?? "";
     }
 
     bool SetText(int row, string text)
     {
-        if (_row == null) return false;
+        if (_row == null || row != NameRow) return false;   // only the name can be typed; the line is always one suit
         text = (text ?? "").Trim();
-        if (row == NameRow)
-        {
-            if (_row.Name == text) return false;
-            _row.Name = text; return true;
-        }
-        if (row == PriceRow)
-        {
-            decimal? v = Parse.Money(text);
-            if (v.HasValue && v.Value == Calc.Calculated(_row, App.Garments)) v = null;
-            if (_row.PriceOverride == v) return false;
-            _row.PriceOverride = v; return true;
-        }
-        if (row < 1 || row > _cols.Count) return false;
-        var g = _cols[row - 1];
-        int n = SheetGrid.ParseCount(text);
-        if (_row.Count(g.Id) == n) return false;
-        var before = Calc.Calculated(_row, App.Garments);
-        if (n == 0) _row.Counts.Remove(g.Id); else _row.Counts[g.Id] = n;
-        if (_row.PriceOverride == before) _row.PriceOverride = null;
-        return true;
+        bool changed = _row.Name != text || !IsOneSuit(_row);
+        _row.Name = text;
+        MakeOneSuit(_row);
+        return changed;
     }
 
     public void SetFromFormulaBar(int row, string text) { if (SetText(row, text)) Save(); else Render(); }
@@ -298,6 +305,9 @@ public class ResponsiblePanel : Panel
             App.Db.SaveRow(_row);
             if (isNew && !_week.Rows.Contains(_row)) _week.Rows.Add(_row);
         }
+        int lines = _week.Rows.Count(r => r.Section == Section.Responsible);
+        _more.Visible = lines > 1;
+        _more.Text = lines > 1 ? $"+{lines - 1} more {Hebrew.Responsible} lines in this week (kept, and counted as before)." : "";
         Render();
         Changed?.Invoke();
     }

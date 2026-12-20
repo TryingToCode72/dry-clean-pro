@@ -11,7 +11,7 @@ public static class Reports
 
     public static void WeekSummary(Week w, IWin32Window owner)
     {
-        var garments = App.Garments;
+        var garments = App.GarmentsFor(w);
         // main garments always; extras (tallit, vest...) only when this week uses them, so the columns stay readable
         var cols = App.ColumnsFor(w).Where(g => g.IsMain || w.Rows.Any(r => r.Count(g.Id) > 0)).ToList();
         bool inc = App.Db.GetBool("include_responsible");
@@ -136,7 +136,8 @@ public static class Reports
         decimal otherCard = 0, otherCash = 0;
         foreach (var w in weeks)
         {
-            var s = Calc.Summarize(w, garments, false);
+            var wg = App.GarmentsFor(w);
+            var s = Calc.Summarize(w, wg, false);
             foreach (var (sec, t) in new[] { (Section.Credit, s.Credit), (Section.Cash, s.Cash) })
             {
                 decimal other = t.OtherServices + (sec == Section.Credit ? w.JustifiedDiscrepancy : 0);
@@ -146,8 +147,8 @@ public static class Reports
                     .Concat(main.Select(m => t.Count(m.Id).ToString())).Concat(new[] { App.Money(t.Price), other == 0 ? "" : App.Money(other), names }).ToArray();
                 doc.Add(6, (g, x, y, wd) => PrintKit.Row(g, x, y, wd, 6, cells, W, A, fB));
             }
-            foreach (var r in w.Rows.Where(r => r.Section == Section.Credit)) totCard.Add(r, garments);
-            foreach (var r in w.Rows.Where(r => r.Section == Section.Cash)) totCash.Add(r, garments);
+            foreach (var r in w.Rows.Where(r => r.Section == Section.Credit)) totCard.Add(r, wg);
+            foreach (var r in w.Rows.Where(r => r.Section == Section.Cash)) totCash.Add(r, wg);
         }
         string[] TotRow(string label, Func<long, int> count, decimal price, decimal other) =>
             new[] { "", label, "" }.Concat(main.Select(m => count(m.Id).ToString())).Concat(new[] { App.Money(price), App.Money(other), "" }).ToArray();

@@ -42,17 +42,17 @@ Batch 2 (Raf's list, commanded 2026-12-16), all done in the "Batch upgrade 2" co
 10. [x] Shortcuts programmable in Settings > Keyboard shortcuts.
 11. [x] Tested on a fresh install under Wine at 100 % and 150 %; self-scored 9/10.
 
-Batch 3 (Raf's list, commanded 2026-12-19, "make new version of manager with these features"):
-1. [ ] Credit tags print "/" instead of "y" in the card info (e.g. 05y28 -> 05/28).
-2. [ ] A Credit line with an empty ID prints with customer 1's details.
-3. [ ] אחראי always gets one suit and nothing else (fixed in the panel).
-4. [ ] Shortcuts for next week and previous week.
-5. [ ] Color-blind setting: stronger colours, safe for red-green colour blindness, plus symbols (not colour alone).
-6. [ ] Books opens without lag; the whole UI feels instant.
-7. [ ] Dated price changes: a new price starts from a date, so past weeks keep their prices (option to change all weeks).
-8. [ ] Lines-per-week setting works below 9 (and without a restart).
-9. [ ] A second copy of the app can run with other books (Mayfair), with its own data; the same books can't open twice.
-10. [ ] Re-evaluate the bundled .NET runtime vs a smaller exe, and recommend one.
+Batch 3 (Raf's list, commanded 2026-12-19, "make new version of manager with these features"), all done in the "Batch upgrade 3" commit (v1.3.0):
+1. [x] Credit tags print "/" instead of "y" in the card info (Core TagBuilder.CardText: only a y between digits).
+2. [x] A Credit line with an empty ID prints with customer 1's details (TagBuilder.CustomerFor, BlankIdCustomer).
+3. [x] אחראי always gets one suit and nothing else (ResponsiblePanel: Name / Gets / Price, Gets and Price read-only).
+4. [x] Ctrl+PgUp / Ctrl+PgDn = previous / next week (sheet.prevweek / sheet.nextweek, programmable).
+5. [x] Colour-blind setting (Settings > Look): blue/orange palette, darker lines, ▲ ▼ ● symbols via Theme.Flag.
+6. [x] Books opens fast and page switches are instant (see "Speed" below). Big test book (156 weeks): Books ~190 ms first time, ~50 ms after.
+7. [x] Dated price changes (Core Prices.cs PriceBook, table price_changes): past weeks keep their prices; "Every week" option.
+8. [x] Lines-per-week works from 1 and applies without a restart (SectionView.MinRows set on DataChanged).
+9. [x] Other books (Mayfair): folder button in the rail, each in its own window/process with its own data; a mutex per data folder.
+10. [x] .NET: kept self-contained (no install on the shop PC) and moved to .NET 10 LTS (.NET 8 support ended Nov 2026). See Decisions.
 
 Next batch: (empty, add Raf's requests here)
 
@@ -60,7 +60,10 @@ Next batch: (empty, add Raf's requests here)
 - Menus are drawn by the app (UI/Menus.cs PopupMenu), not ToolStrip/ContextMenuStrip: with DpiUnawareGdiScaled, ToolStrip's
   modal menu filter threw "Failed to get thread's DpiAwareness context" and crashed under Wine. Do not reintroduce ToolStrip menus.
 - Exe size: the self-contained bundle carried WPF (about 48 MB) that nothing uses. The csproj drops it (WpfOnlyFiles), 75 MB -> 55 MB.
-  Trimming/NativeAOT are not supported for WinForms. Framework-dependent single file would be ~12 MB but needs the .NET 8 Desktop Runtime installed.
+  Trimming/NativeAOT are not supported for WinForms. Framework-dependent single file would be ~13 MB but needs the .NET Desktop Runtime
+  installed (and kept updated) on the shop PC. Recommended to Raf in batch 3: stay self-contained. ReadyToRun made it 67 MB for no visible gain.
+- .NET 10 (LTS to Nov 2028) since v1.3.0; .NET 8 and 9 support ended Nov 2026. WFO1000 (designer analyzer) is suppressed: no designer is used.
+  Microsoft.Data.Sqlite 10 also fixed the SQLitePCLRaw vulnerability warning.
 - Phone numbers starting with 0 are written to Excel as text (else Excel drops the 0).
 - Import replaces a blank week with the same date (a new install starts with one); weeks with orders are never overwritten.
 - linux-preview/preview.html still shows the older layout (before batch 1).
@@ -82,6 +85,19 @@ Next batch: (empty, add Raf's requests here)
 - אחראי panel visibility: setting `resp_panel`; first run shows it only if the screen is at least 1500 logical px wide.
 - Wine: printouts rendered to PNG show Hebrew reversed (Wine's gdiplus has no bidi); the screen and real Windows are fine.
 - Scroll panels that jump on click: use SteadyScrollPanel (Theme.cs).
+
+- Prices: always price a week with App.GarmentsFor(week) (= App.Prices.At(week.Date)), never App.Garments, or old weeks change.
+  garments.price_* is the price in force today (PriceBook.SyncListPrices). price_changes holds dated entries; the first change of an
+  item also stores a 2000-01-01 entry with the old price. One entry left = no history (Tidy folds it back into the list price).
+- Speed: Db keeps a pooled connection and caches settings (write-through). Db.Version goes up on every write; pages skip rebuilding
+  when it hasn't moved (BooksPage). AllWeeks loads everything in 3 queries. Page switches have no fade. After a restore call
+  Db.Invalidate(). Env BESTCLEAN_PROFILE=1 writes timings to perf.log in the data folder (Perf.cs).
+- Other books: App.RootFolder\Other books\<name>; the exe is started again with `--books <name>`. Program.cs takes a mutex named
+  from the data folder's path, so the same books can't open twice (it brings the open window to the front instead).
+  New books copy all settings except shop_name, historic_received, we_paid and menu_pinned, plus the price list.
+- Colour-blind: setting `colorblind`; Theme colours are static fields set by Theme.ApplyPalette, so a change rebuilds the main window
+  (MainForm.Rebuild -> Program's loop, same session, no PIN; it keeps the window's place and reopens Settings).
+- ColumnFitter sets FillWeight from what each column needs; DataGridView's Fill overflowed sideways when it had to clamp a column.
 
 ## Build and test
 - Build: `dotnet build`, tests: `dotnet test` (DryClean.Core logic + xunit).

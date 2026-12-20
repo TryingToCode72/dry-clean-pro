@@ -292,18 +292,33 @@ public static class SheetImport
         }
         if (res.Prices.Count > 0)
         {
-            var gs = db.Garments();
+            // Weeks already in the app keep the prices they were billed at: a different imported price starts today.
+            // (Into an empty app the imported list simply is the price list.)
+            var book = db.PriceBook();
+            var gs = book.Garments;
+            bool hasOrders = db.AllWeeks().Any(w => w.Rows.Any(r => r.Section != Section.Responsible && !r.IsEmpty));
             foreach (var p in res.Prices)
             {
                 var g = gs.FirstOrDefault(x => x.Name.Equals(p.Name, StringComparison.OrdinalIgnoreCase));
                 if (g == null) continue;
-                if (g.PriceCredit == p.PriceCredit && g.PriceCash == p.PriceCash && g.HeSingular == p.HeSingular && g.HePlural == p.HePlural) continue;
-                g.PriceCredit = p.PriceCredit; g.PriceCash = p.PriceCash;
+                var (credit, cash) = book.PriceOn(g.Id, DateTime.Today);
+                bool samePrice = credit == p.PriceCredit && cash == p.PriceCash;
+                if (samePrice && g.HeSingular == p.HeSingular && g.HePlural == p.HePlural) continue;
+                if (!samePrice)
+                {
+                    if (hasOrders) book.ChangeFrom(g.Id, DateTime.Today, p.PriceCredit, p.PriceCash);
+                    else book.ChangeAll(g.Id, p.PriceCredit, p.PriceCash);
+                }
                 if (p.HeSingular.Length > 0) g.HeSingular = p.HeSingular;
                 if (p.HePlural.Length > 0) g.HePlural = p.HePlural;
                 prices++;
             }
-            if (prices > 0) db.SaveGarments(gs);
+            if (prices > 0)
+            {
+                book.SyncListPrices(DateTime.Today);
+                db.SaveGarments(gs);
+                db.SavePriceChanges(book.Changes);
+            }
         }
         var existing = db.WeekList();
         var skipped = new List<string>();

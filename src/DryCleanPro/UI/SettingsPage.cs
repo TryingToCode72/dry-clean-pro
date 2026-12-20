@@ -8,6 +8,7 @@ public class SettingsPage : Page
 {
     readonly MainForm _main;
     readonly TextBox _shop;
+    readonly Toggle _colorBlind;
     readonly NumericUpDown _cut, _cols, _rows, _lw, _lh, _font, _blankCredit, _blankCash, _lockAfter;
     readonly Toggle _incResp;
     readonly ComboBox _layout, _tagPrinter, _reportPrinter;
@@ -136,8 +137,21 @@ public class SettingsPage : Page
         var respText = Theme.Label("Count it in the week totals", Theme.Body, Theme.Text); respText.Margin = Pad(8, 3, 0, 0);
         respText.Click += (s, e) => _incResp.Checked = !_incResp.Checked;
         respRow.Controls.Add(respText);
-        biz.Field("אחראי panel", respRow, "Your sheets leave it out, so this is off.");
+        biz.Field("אחראי panel", respRow, "Your sheets leave it out, so this is off. The אחראי always gets one suit.");
         stack.Controls.Add(biz.Root);
+
+        // look
+        var look = new Group("panel", "Look", "Colours that are easier to tell apart.");
+        _colorBlind = new Toggle();
+        var cbRow = new FlowLayoutPanel { AutoSize = false, Size = Sz(420, 28), WrapContents = false, BackColor = Color.White, Margin = new Padding(0) };
+        cbRow.Controls.Add(_colorBlind);
+        var cbText = Theme.Label("Colour-blind friendly colours", Theme.Body, Theme.Text); cbText.Margin = Pad(8, 3, 0, 0);
+        cbText.Click += (s, e) => _colorBlind.Checked = !_colorBlind.Checked;
+        cbRow.Controls.Add(cbText);
+        look.Field("Colours", cbRow, "For red-green colour blindness: blue and orange instead of green and red, darker text and lines, " +
+            "and a symbol next to coloured figures (▲ ok, ▼ problem, ● to check). Applies when you save.");
+        look.Block(new PalettePreview(CardW - S(54)));
+        stack.Controls.Add(look.Root);
 
         // security
         var sec = new Group("lock", "Security", "The PIN opens the app. The card info password guards Info 1-3: showing it, printing it on credit tags and exporting it.");
@@ -213,6 +227,7 @@ public class SettingsPage : Page
         foreach (var c in new[] { _layout, _tagPrinter, _reportPrinter }) c.SelectedIndexChanged += (s, e) => Dirty();
         _shop.TextChanged += (s, e) => Dirty();
         _incResp.CheckedChanged += (s, e) => Dirty();
+        _colorBlind.CheckedChanged += (s, e) => Dirty();
         SetDirty(false);
     }
 
@@ -307,6 +322,7 @@ public class SettingsPage : Page
         _shop.Text = db.Get("shop_name");
         _cut.Value = Clamp(_cut, db.GetDecimal("cut_percent"));
         _incResp.Checked = db.GetBool("include_responsible");
+        _colorBlind.Checked = db.GetBool("colorblind");
         _layout.SelectedIndex = db.Get("tag_layout") == "label" ? 1 : 0;
         _cols.Value = Clamp(_cols, db.GetDecimal("tag_columns"));
         _rows.Value = Clamp(_rows, db.GetDecimal("tag_rows"));
@@ -341,9 +357,19 @@ public class SettingsPage : Page
         db.Set("blank_cash_rows", N(_blankCash));
         db.Set("auto_lock_minutes", N(_lockAfter));
         Security.AutoLockMinutes = (int)_lockAfter.Value;
+        bool paletteChanged = db.GetBool("colorblind") != _colorBlind.Checked;
+        db.Set("colorblind", _colorBlind.Checked ? "1" : "0");
         App.Reload();
         _main.RefreshShopName();
         SetDirty(false);
+        if (paletteChanged)
+        {
+            // every colour is picked when a window is built, so the window is built again (no PIN, nothing lost: all is saved)
+            Theme.ApplyPalette(_colorBlind.Checked);
+            MainForm.StartPage = "settings";
+            _main.Rebuild();
+            return;
+        }
         Toast.Show(FindForm(), "Settings saved");
     }
 
@@ -370,6 +396,7 @@ public class SettingsPage : Page
                 src.Open();
                 src.BackupDatabase(dst);
             }
+            App.Db.Invalidate();
             App.Reload();
             Ask.Show(FindForm(), "Backup restored.", "Restore", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
@@ -529,3 +556,45 @@ sealed class ShortcutList : Control
         }
     }
 }
+
+/// <summary>Settings > Look: the two colour sets side by side, as they show up on the pages (with their symbols in colour-blind mode).</summary>
+sealed class PalettePreview : Control
+{
+    public PalettePreview(int width)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        Size = new Size(width, S(96));
+        BackColor = Color.White;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Color.White);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        int y = 0;
+        foreach (bool cb in new[] { false, true })
+        {
+            var sw = Theme.Swatches(cb);
+            bool current = cb == Theme.ColorBlind;
+            TextRenderer.DrawText(g, cb ? "Colour-blind friendly" : "Standard", current ? Theme.BodyBold : Theme.Body, new Rectangle(0, y, S(170), S(40)),
+                current ? Theme.Text : Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            int x = S(176);
+            foreach (var (text, color, sym) in new[] { ("Paid", sw.success, "▲ "), ("Not settled", sw.warning, "● "), ("Unexplained", sw.danger, "▼ "), ("Typed price", sw.manualInk, "") })
+            {
+                var label = (cb ? sym : "") + text;
+                int w = TextRenderer.MeasureText(label, Theme.BodyBold).Width + S(22);
+                var r = new Rectangle(x, y + S(6), w, S(28));
+                using (var p = Theme.Rounded(r, S(8f)))
+                {
+                    var bg = text == "Typed price" ? sw.manualBg : Theme.Mix(Color.White, color, 0.12f);
+                    using var b = new SolidBrush(bg); g.FillPath(b, p);
+                }
+                TextRenderer.DrawText(g, label, Theme.BodyBold, r, color, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                x += w + S(8);
+            }
+            y += S(48);
+        }
+    }
+}
+

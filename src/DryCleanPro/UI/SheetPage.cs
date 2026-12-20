@@ -48,9 +48,15 @@ public class SheetPage : Page
         // ---------------- toolbar: week navigation on the left, actions on the right
         var bar = new Panel { Dock = DockStyle.Top, Height = S(54), BackColor = Theme.Bg };
         var left = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false, BackColor = Theme.Bg, Padding = Pad(0, 4, 0, 0) };
-        var prev = Theme.Tool("left", null, (s, e) => Step(1), "Previous week"); prev.Margin = Pad(0, 0, 6, 0);
+        var prev = Theme.Tool("left", null, (s, e) => { EndEdits(); Step(1); }, "Previous week  " + KeysFor("sheet.prevweek")); prev.Margin = Pad(0, 0, 6, 0);
         _weekPick = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Font = new Font(Theme.FontName, 10.5f), Margin = new Padding(0) };
-        var next = Theme.Tool("right", null, (s, e) => Step(-1), "Next week"); next.Margin = Pad(6, 0, 0, 0);
+        var next = Theme.Tool("right", null, (s, e) => { EndEdits(); Step(-1); }, "Next week  " + KeysFor("sheet.nextweek")); next.Margin = Pad(6, 0, 0, 0);
+        // tooltips follow the keys when they are changed in Settings
+        Shortcuts.Changed += () =>
+        {
+            Theme.Tip(prev, "Previous week  " + KeysFor("sheet.prevweek"));
+            Theme.Tip(next, "Next week  " + KeysFor("sheet.nextweek"));
+        };
         var weekBox = Theme.Box(_weekPick, S(250)); weekBox.Margin = Pad(0, 1, 0, 0);
         _weekPick.AccessibleName = "Choose week";
         var newWeek = Theme.Primary("New week", (s, e) => NewWeek()); newWeek.IconName = "plus"; newWeek.IconColor = Color.White; newWeek.Width = S(136); newWeek.Height = S(40); newWeek.Margin = new Padding(S(14), -S(1), 0, 0);
@@ -224,6 +230,8 @@ public class SheetPage : Page
             SaveHeader();
             RefreshWeekList();
             _main.UpdateTitle();
+            // a dated price change may give this date other prices: show the week at its new date's prices
+            if (App.Prices.HasChanges) BeginInvoke(() => { if (_week != null) Open(_week.Id); });
         };
         _hebDate.Leave += (s, e) => { if (_week != null && _week.HebrewDate != _hebDate.Text) { _week.HebrewDate = _hebDate.Text.Trim(); SaveHeader(); } };
         _number.ValueChanged += (s, e) =>
@@ -241,6 +249,9 @@ public class SheetPage : Page
         App.DataChanged += () =>
         {
             if (_week == null || IsDisposed) return;
+            // Settings > Weekly sheet: the number of lines applies straight away, no restart
+            _credit.MinRows = App.Db.GetInt("blank_credit_rows");
+            _cash.MinRows = App.Db.GetInt("blank_cash_rows");
             if (App.Db.GetWeek(_week.Id) != null) { Open(_week.Id); return; }
             _week = null;          // the open week was replaced (e.g. a blank week by an import): show the newest one
             OnShown();
@@ -266,7 +277,7 @@ public class SheetPage : Page
         _fxTarget = (g, row, col);
         string where = g == _resp.Grid ? Hebrew.Responsible : g == _credit.Grid ? "Credit" : "Cash";
         string addr = g == _resp.Grid ? (row < g.Rows.Count ? Convert.ToString(g.Rows[row].Cells[0].Value) : "") : g.Address(row, col);
-        bool editable = !g.IsFooter(row) && !g.Columns[col].ReadOnly && !g.ReadOnly;
+        bool editable = !g.IsFooter(row) && !g.Columns[col].ReadOnly && !g.ReadOnly && !(row < g.Rows.Count && g.Rows[row].Cells[col].ReadOnly);
         _formula.Show(where + "  " + addr, g.Raw(row, col), editable);
 
         // sum / count / average of the numbers selected, like Excel's status bar
@@ -337,6 +348,8 @@ public class SheetPage : Page
             case "sheet.print": PrintTags(); return true;
             case "sheet.panel": TogglePanel(); return true;
             case "sheet.newweek": NewWeek(); return true;
+            case "sheet.prevweek": EndEdits(); if (!Step(1)) Toast.Show(FindForm(), "This is the first week"); return true;
+            case "sheet.nextweek": EndEdits(); if (!Step(-1)) Toast.Show(FindForm(), "This is the newest week"); return true;
             case "sheet.find":
                 if (FindFocusedGrid() is { } g && g.IsCurrentCellInEditMode) g.EndEdit();
                 if (_activeGrid == _cash.Grid) { Toast.Show(FindForm(), "Customers are looked up on Credit lines"); return true; }
@@ -477,10 +490,21 @@ public class SheetPage : Page
         _binding = was;
     }
 
-    void Step(int d)
+    /// <summary>+1 = the week before (the list is newest first), -1 = the week after. False at either end.</summary>
+    bool Step(int d)
     {
         int i = _weekPick.SelectedIndex + d;
-        if (i >= 0 && i < _weekPick.Items.Count) _weekPick.SelectedIndex = i;
+        if (i < 0 || i >= _weekPick.Items.Count) return false;
+        _weekPick.SelectedIndex = i;
+        return true;
+    }
+
+    /// <summary>Finishes a cell being typed in, so it is saved before another week opens.</summary>
+    void EndEdits()
+    {
+        foreach (var g in new[] { _credit.Grid, _cash.Grid, _resp.Grid })
+            if (g.IsCurrentCellInEditMode) g.EndEdit();
+        Validate();
     }
 
     void SaveHeader()
@@ -587,15 +611,15 @@ public class SheetPage : Page
     {
         if (_week == null) return;
         bool inc = App.Db.GetBool("include_responsible");
-        var s = Calc.Summarize(_week, App.Garments, inc);
+        var s = Calc.Summarize(_week, App.GarmentsFor(_week), inc);
         _sCredit.Text = App.Money(s.Credit.Price);
         _sCash.Text = App.Money(s.Cash.Price);
         _sResp.Text = App.Money(s.Responsible.Price) + (inc ? "" : " (not in total)");
         _sResp.ForeColor = inc ? Theme.Text : Theme.Muted;
         _resp.SetTotal(s.Responsible.Price, inc);
-        _sDisc.Text = App.Money(s.Discrepancy);
+        _sDisc.Text = s.Discrepancy == 0 ? App.Money(0) : Theme.Flag(App.Money(s.Discrepancy), 0);
         _sDisc.ForeColor = s.Discrepancy == 0 ? Theme.Text : Theme.Warning;
-        _sSum.Text = App.Money(s.Unexplained);
+        _sSum.Text = s.Unexplained == 0 ? Theme.Flag(App.Money(0), 1) : Theme.Flag(App.Money(s.Unexplained), -1);
         _sSum.ForeColor = s.Unexplained == 0 ? Theme.Success : Theme.Danger;
         _hero.Set(s.Total, s.All.Orders, s.All.Pieces);
         _sPieces.Text = $"{s.All.Orders} / {s.All.Pieces}";
@@ -603,7 +627,7 @@ public class SheetPage : Page
         {
             new("Total taken in", App.Money(s.Total), Theme.Accent),
             new("Orders · pieces", $"{s.All.Orders} · {s.All.Pieces}", Theme.Accent2),
-            new("Unexplained", App.Money(s.Unexplained), s.Unexplained == 0 ? Theme.Success : Theme.Danger, s.Unexplained == 0 ? Theme.Success : Theme.Danger),
+            new("Unexplained", s.Unexplained == 0 ? App.Money(0) : Theme.Flag(App.Money(s.Unexplained), -1), s.Unexplained == 0 ? Theme.Success : Theme.Danger, s.Unexplained == 0 ? Theme.Success : Theme.Danger),
         };
         _main.UpdateTitle();
 
@@ -620,7 +644,7 @@ public class SheetPage : Page
     // ------------------------------------------------------------------ outputs
     bool RunChecks(string action)
     {
-        var problems = TagBuilder.Check(_week, App.Garments, App.Customers);
+        var problems = TagBuilder.Check(_week, App.GarmentsFor(_week), App.Customers);
         if (problems.Count == 0) return true;
         var text = string.Join("\n", problems.Take(25).Select(p => "• " + p)) + (problems.Count > 25 ? $"\n…and {problems.Count - 25} more" : "");
         return Ask.Show(FindForm(), $"Please check these before you {action}:\n\n{text}\n\n{action[..1].ToUpper() + action[1..]} anyway?",
@@ -650,7 +674,7 @@ public class SheetPage : Page
         if (tags == null) return;
         // the week summary goes on the אחראי tag (never "Our cut")
         var marker = tags.LastOrDefault(t => t.IsResponsibleMarker);
-        if (marker != null) marker.Summary.AddRange(TagBuilder.SummaryLines(_week, Calc.Summarize(_week, App.Garments, App.Db.GetBool("include_responsible")), App.Currency));
+        if (marker != null) marker.Summary.AddRange(TagBuilder.SummaryLines(_week, Calc.Summarize(_week, App.GarmentsFor(_week), App.Db.GetBool("include_responsible")), App.Currency));
         TagPrinter.Print(tags, FindForm());
     }
 
@@ -673,7 +697,7 @@ public class SheetPage : Page
         if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
         try
         {
-            SheetExport.ExportWeek(_week, App.Garments, App.Db.GetBool("include_responsible"), dlg.FileName);
+            SheetExport.ExportWeek(_week, App.GarmentsFor(_week), App.Db.GetBool("include_responsible"), dlg.FileName);
             Toast.Show(FindForm(), "Exported to Excel");
         }
         catch (IOException ex) { Ask.Show(FindForm(), "Could not save. Is the file open in Excel?\n\n" + ex.Message, "Export", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
@@ -686,7 +710,7 @@ public class SheetPage : Page
         if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
         try
         {
-            File.WriteAllText(dlg.FileName, SheetExport.WeekCsv(_week, App.Garments, App.Db.GetBool("include_responsible")), new System.Text.UTF8Encoding(true));
+            File.WriteAllText(dlg.FileName, SheetExport.WeekCsv(_week, App.GarmentsFor(_week), App.Db.GetBool("include_responsible")), new System.Text.UTF8Encoding(true));
             Toast.Show(FindForm(), "CSV saved");
         }
         catch (IOException ex) { Ask.Show(FindForm(), "Could not save. Is the file open?\n\n" + ex.Message, "Export", MessageBoxButtons.OK, MessageBoxIcon.Warning); }

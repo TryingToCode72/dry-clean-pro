@@ -144,7 +144,7 @@ public class CoreTests : IDisposable
         Assert.Equal(3, p.Count);
         Assert.Contains(p, x => x.Contains("line 2") && x.Contains("belongs to"));
         Assert.Contains(p, x => x.Contains("line 3") && x.Contains("not in the customer list"));
-        Assert.Contains(p, x => x.Contains("line 4") && x.Contains("no customer ID"));
+        Assert.Contains(p, x => x.Contains("line 4") && x.Contains("no customer ID") && x.Contains("no customer 1"));
     }
 
     [Fact]
@@ -363,5 +363,71 @@ public class CoreTests : IDisposable
         Assert.Equal(new long[] { 1, 2 }, CustomerLookup.Candidates("da", list).Select(c => c.Id));
         Assert.Empty(CustomerLookup.Candidates("d", list));     // one letter is too little to guess from
         Assert.Empty(CustomerLookup.Candidates("zzz", list));
+    }
+
+    [Fact]
+    public void CreditTagsPrintSlashForYAndBlankIdUsesCustomerOne()
+    {
+        _db.SaveCustomer(new Customer { Id = 1, NameEn = "walk in", NameHe = "לקוח", Pay1 = "1234 5678", Pay2 = "05y28", Pay3 = "123" });
+        _db.SaveCustomer(new Customer { Id = 4, NameEn = "dan", NameHe = "דן", Pay1 = "yes", Pay2 = "12 Y 27", Pay3 = "" });
+        var w = new Week();
+        var blank = new OrderRow { Section = Section.Credit, Position = 0, Name = "someone" };
+        blank.Counts[G("Suits")] = 1;
+        var dan = new OrderRow { Section = Section.Credit, Position = 1, Name = "dan", IdPhone = "4" };
+        dan.Counts[G("Shirts")] = 2;
+        w.Rows.AddRange(new[] { blank, dan });
+        var tags = TagBuilder.Build(w, _g, _db.Customers());
+        Assert.Equal("לקוח", tags[0].Name);
+        Assert.Equal(new[] { "1234 5678", "05/28       123" }, tags[0].Payment);
+        Assert.Equal(new[] { "yes", "12/27       " }, tags[1].Payment);   // only a y between numbers changes
+        Assert.Contains(TagBuilder.Check(w, _g, _db.Customers()), x => x.Contains("prints with customer 1"));
+    }
+
+    [Fact]
+    public void DatedPriceChangeKeepsOldWeeksAtTheirPrices()
+    {
+        var suits = G("Suits");
+        var old = _db.CreateWeek(new DateTime(2026, 11, 1));
+        var r1 = new OrderRow { WeekId = old.Id, Section = Section.Cash, Name = "a" }; r1.Counts[suits] = 2; _db.SaveRow(r1);
+        var later = _db.CreateWeek(new DateTime(2026, 12, 20));
+        var r2 = new OrderRow { WeekId = later.Id, Section = Section.Cash, Name = "b" }; r2.Counts[suits] = 2; _db.SaveRow(r2);
+
+        var book = _db.PriceBook();
+        book.ChangeFrom(suits, new DateTime(2026, 12, 13), 75, 80);
+        book.SyncListPrices(new DateTime(2026, 12, 19));
+        _db.SaveGarments(book.Garments);
+        _db.SavePriceChanges(book.Changes);
+
+        book = _db.PriceBook();
+        Assert.Equal(140, Calc.Summarize(_db.GetWeek(old.Id), book.At(old.Date), false).Total);     // 2 × 70, as before
+        Assert.Equal(160, Calc.Summarize(_db.GetWeek(later.Id), book.At(later.Date), false).Total); // 2 × 80 cash
+        Assert.Equal(75, _db.Garments().First(g => g.Id == suits).PriceCredit);                     // the list shows today's price
+
+        // the same price for every week collapses the history again
+        book.ChangeAll(suits, 70, 70);
+        Assert.Empty(book.For(suits));
+        Assert.Equal(70, book.At(later.Date).First(g => g.Id == suits).PriceCash);
+    }
+
+    [Fact]
+    public void SettingsAreCachedButWrittenThrough()
+    {
+        long v = _db.Version;
+        _db.Set("blank_cash_rows", "5");
+        Assert.True(_db.Version > v);
+        Assert.Equal(5, new Db(_db.Path).GetInt("blank_cash_rows"));   // really in the file
+        Assert.Equal(5, _db.GetInt("blank_cash_rows"));
+    }
+
+    [Fact]
+    public void AllWeeksLoadsEveryRowInOneGo()
+    {
+        var a = _db.CreateWeek(new DateTime(2026, 10, 4));
+        var r = new OrderRow { WeekId = a.Id, Section = Section.Credit, Name = "x", IdPhone = "3" }; r.Counts[G("Pants")] = 3; _db.SaveRow(r);
+        var b = _db.CreateWeek(new DateTime(2026, 10, 11));
+        var all = _db.AllWeeks();
+        Assert.Equal(new[] { a.Id, b.Id }, all.Select(w => w.Id));
+        Assert.Equal(3, all[0].Rows.First(x => x.Section == Section.Credit).Count(G("Pants")));
+        Assert.Equal(1, all[1].Rows.First(x => x.Section == Section.Responsible).Count(G("Suits")));
     }
 }

@@ -43,6 +43,21 @@ public static class TagBuilder
     /// <summary>v3.py prints the phone only when it is longer than 6 characters.</summary>
     public static string PhoneIfValid(string phone) => (phone ?? "").Trim().Length > 6 ? phone.Trim() : "";
 
+    /// <summary>The customer list number a Credit line with an empty ID cell is printed with.</summary>
+    public const long BlankIdCustomer = 1;
+
+    /// <summary>The customer a Credit line prints with: the one in its ID cell, or customer 1 when the cell is empty.</summary>
+    public static Customer CustomerFor(OrderRow r, IReadOnlyDictionary<long, Customer> customers)
+    {
+        long? id = string.IsNullOrWhiteSpace(r.IdPhone) ? BlankIdCustomer : r.CustomerId;
+        return id is long k && customers.TryGetValue(k, out var c) ? c : null;
+    }
+
+    static readonly System.Text.RegularExpressions.Regex YBetweenDigits = new(@"(?<=\d)\s*[yY]\s*(?=\d)");
+
+    /// <summary>Card info as printed on a tag: a "y" between numbers becomes "/" (05y28 → 05/28).</summary>
+    public static string CardText(string s) => string.IsNullOrEmpty(s) ? "" : YBetweenDigits.Replace(s, "/");
+
     public static List<string> ItemLines(OrderRow r, IReadOnlyList<Garment> garments)
     {
         var lines = new List<string>();
@@ -69,12 +84,11 @@ public static class TagBuilder
                 var t = new Tag { Section = section };
                 if (section == Section.Credit)
                 {
-                    Customer c = null;
-                    if (r.CustomerId is long id) customers.TryGetValue(id, out c);
-                    t.Name = c?.TagName ?? r.Name;
+                    var c = CustomerFor(r, customers);
+                    t.Name = string.IsNullOrWhiteSpace(c?.TagName) ? r.Name : c.TagName;
                     t.Phone = PhoneIfValid(c?.Phone);
-                    t.Payment.Add(c?.Pay1 ?? "");
-                    t.Payment.Add($"{c?.Pay2 ?? ""}       {c?.Pay3 ?? ""}");
+                    t.Payment.Add(CardText(c?.Pay1));
+                    t.Payment.Add($"{CardText(c?.Pay2)}       {CardText(c?.Pay3)}");
                 }
                 else
                 {
@@ -123,8 +137,12 @@ public static class TagBuilder
             line++;
             if (r.IsEmpty) continue;
             var label = $"Credit line {line} ({(string.IsNullOrWhiteSpace(r.Name) ? "no name" : r.Name.Trim())})";
-            if (r.CustomerId is not long id)
-                problems.Add($"{label}: no customer ID, so the tag has no Hebrew name, phone or info lines.");
+            if (string.IsNullOrWhiteSpace(r.IdPhone))
+                problems.Add(customers.ContainsKey(BlankIdCustomer)
+                    ? $"{label}: no customer ID, so it prints with customer {BlankIdCustomer}'s details."
+                    : $"{label}: no customer ID, and there is no customer {BlankIdCustomer} to print it with.");
+            else if (r.CustomerId is not long id)
+                problems.Add($"{label}: the ID \"{r.IdPhone.Trim()}\" is not a number.");
             else if (!customers.TryGetValue(id, out var c))
                 problems.Add($"{label}: ID {id} is not in the customer list.");
             else if (!NamesMatch(r.Name, c))

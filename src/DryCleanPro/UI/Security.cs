@@ -136,15 +136,22 @@ public static class Security
     }
 
     /// <summary>Locks the main window after the chosen number of idle minutes (Settings > Security).</summary>
+    static Action _lockNow;
+    static bool _watching;
+
     public static void WatchIdle(Action lockNow)
     {
         AutoLockMinutes = App.Db.GetInt("auto_lock_minutes");
+        _lockNow = lockNow;                 // the window may be rebuilt: the watcher then locks the new one
+        _lastInput = Environment.TickCount64;
+        if (_watching) return;
+        _watching = true;
         Application.AddMessageFilter(new InputWatch());
         var t = new System.Windows.Forms.Timer { Interval = 10_000 };
         t.Tick += (s, e) =>
         {
             if (AutoLockMinutes <= 0) return;
-            if (Environment.TickCount64 - _lastInput >= AutoLockMinutes * 60_000L) { _lastInput = Environment.TickCount64; lockNow(); }
+            if (Environment.TickCount64 - _lastInput >= AutoLockMinutes * 60_000L) { _lastInput = Environment.TickCount64; _lockNow?.Invoke(); }
         };
         t.Start();
     }
@@ -186,7 +193,7 @@ public sealed class LockScreen : Form
     LockScreen(bool startup)
     {
         _startup = startup;
-        Text = "Best Clean";
+        Text = App.WindowTitle;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
         Bounds = Screen.PrimaryScreen.WorkingArea;
@@ -212,7 +219,7 @@ public sealed class LockScreen : Form
             Controls.Add(b);
         }
         _forgot = Link("Forgot your PIN?", (s, e) => Forgot());
-        _quit = Link(startup ? "Close Best Clean" : "Close the app", (s, e) => { DialogResult = DialogResult.Abort; Close(); });
+        _quit = Link(startup ? "Close " + App.WindowTitle : "Close the app", (s, e) => { DialogResult = DialogResult.Abort; Close(); });
         _quit.ForeColor = Theme.SidebarText; _quit.BaseColor = Theme.SidebarTop; _quit.HoverColor = Theme.SidebarHover; _quit.BorderColor = Theme.SidebarTop;
         _skip = Theme.Secondary("Skip for now", (s, e) => Done());
         _finish = Theme.Primary("Finish", (s, e) => SaveCardPassword()); _finish.IconName = "check"; _finish.IconColor = Color.White;

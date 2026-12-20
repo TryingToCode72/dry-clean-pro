@@ -16,6 +16,7 @@ public class BooksPage : Page
     readonly Label _profit, _gain, _totalGain;
     List<Week> _allWeeks = new();
     List<Period> _allPeriods = new();
+    Dictionary<long, WeekSummary> _summaries = new();
     bool _binding;
     public override string Title => "Books";
     public override string Subtitle => "Weeks, settlement periods and what is still owed";
@@ -98,7 +99,7 @@ public class BooksPage : Page
         foreach (var (n, h, w) in new[] { ("Name", "PERIOD", 22), ("Weeks", "WEEKS", 12), ("Total", "TOTAL", 17), ("ToUs", "TO US", 16), ("Received", "RECEIVED", 17), ("Diff", "DIFFERENCE", 16) })
             _periods.Columns.Add(new DataGridViewTextBoxColumn { Name = n, HeaderText = h, FillWeight = w, ReadOnly = n != "Received" && n != "Name" });
         foreach (var n in new[] { "Total", "ToUs", "Received", "Diff" }) _periods.Columns[n].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
-        _periods.Columns["Received"].DefaultCellStyle.BackColor = Color.FromArgb(255, 251, 235);
+        _periods.Columns["Received"].DefaultCellStyle.BackColor = Theme.NoteBg;
         _periods.ReadOnly = false;
         _periods.EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2;
         _periods.SelectionMode = DataGridViewSelectionMode.CellSelect;
@@ -166,48 +167,64 @@ public class BooksPage : Page
         return card;
     }
 
+    long _shownVersion = -1;
+
     public override void OnShown()
     {
         if (IsHandleCreated) BeginInvoke(() => { if (Visible && ActiveControl is not DataGridView) _weeks.Focus(); });
+        // nothing changed since the last time: the page is already right, show it straight away
+        if (_shownVersion == App.Db.Version) return;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         _allWeeks = App.Db.AllWeeks().OrderByDescending(w => w.Number).ThenByDescending(w => w.Date).ToList();
         _allPeriods = App.Db.Periods();
-        var g = App.Garments;
         bool inc = App.Db.GetBool("include_responsible");
+        decimal cutPct = App.Db.GetDecimal("cut_percent");
+        _summaries = _allWeeks.ToDictionary(w => w.Id, w => Calc.Summarize(w, App.GarmentsFor(w), inc));
 
-        _weeks.Rows.Clear();
         decimal taken = 0, cut = 0;
+        var weekRows = new List<DataGridViewRow>(_allWeeks.Count);
         foreach (var w in _allWeeks)
         {
-            var s = Calc.Summarize(w, g, inc);
+            var s = _summaries[w.Id];
             taken += s.Total; cut += s.OurCut;
             var p = PeriodOf(w);
-            int i = _weeks.Rows.Add(w.Number, w.Date.ToString("ddd d MMM yy", CultureInfo.InvariantCulture), App.Money(s.Credit.Price), App.Money(s.Cash.Price),
-                App.Money(s.Total), App.Money(s.OurCut), s.All.Pieces, s.Unexplained == 0 ? "—" : App.Money(s.Unexplained), p?.Name ?? "not settled");
-            if (s.Unexplained != 0) _weeks.Rows[i].Cells["Sum"].Style.ForeColor = Theme.Danger;
-            if (p == null) _weeks.Rows[i].Cells["Period"].Style.ForeColor = Theme.Warning;
+            var row = new DataGridViewRow();
+            row.CreateCells(_weeks, w.Number, w.Date.ToString("ddd d MMM yy", CultureInfo.InvariantCulture), App.Money(s.Credit.Price), App.Money(s.Cash.Price),
+                App.Money(s.Total), App.Money(s.OurCut), s.All.Pieces, s.Unexplained == 0 ? "—" : Theme.Flag(App.Money(s.Unexplained), -1), p?.Name ?? Theme.Flag("not settled", 0));
+            if (s.Unexplained != 0) row.Cells[_weeks.Columns["Sum"].Index].Style.ForeColor = Theme.Danger;
+            if (p == null) row.Cells[_weeks.Columns["Period"].Index].Style.ForeColor = Theme.Warning;
+            weekRows.Add(row);
         }
-
+        _weeks.SuspendLayout();
+        _weeks.Rows.Clear();
+        _weeks.Rows.AddRange(weekRows.ToArray());
+        _weeks.ResumeLayout();
         _weeksFit.Refresh();
 
-        _periods.Rows.Clear();
-        decimal received = 0, settledCut = 0;
+        decimal received = 0;
+        var periodRows = new List<DataGridViewRow>(_allPeriods.Count);
         foreach (var p in _allPeriods)
         {
-            var (total, toUs) = PeriodTotals(p);
+            var (total, toUs) = PeriodTotals(p, cutPct);
             received += p.Received ?? 0;
-            settledCut += toUs;
             var diff = p.Received.HasValue ? p.Received.Value - toUs : (decimal?)null;
-            int i = _periods.Rows.Add(p.Name, $"{p.FromWeek}–{p.ToWeek}", App.Money(total), App.Money(toUs),
-                p.Received.HasValue ? p.Received.Value.ToString("0.##", CultureInfo.InvariantCulture) : "", diff.HasValue ? App.Money(diff.Value) : "");
-            if (diff.HasValue) _periods.Rows[i].Cells["Diff"].Style.ForeColor = diff.Value < 0 ? Theme.Danger : Theme.Success;
+            var row = new DataGridViewRow();
+            row.CreateCells(_periods, p.Name, $"{p.FromWeek}–{p.ToWeek}", App.Money(total), App.Money(toUs),
+                p.Received.HasValue ? p.Received.Value.ToString("0.##", CultureInfo.InvariantCulture) : "",
+                diff.HasValue ? Theme.Flag(App.Money(diff.Value), Math.Sign(diff.Value)) : "");
+            if (diff.HasValue) row.Cells[_periods.Columns["Diff"].Index].Style.ForeColor = diff.Value < 0 ? Theme.Danger : Theme.Success;
+            periodRows.Add(row);
         }
-
+        _periods.SuspendLayout();
+        _periods.Rows.Clear();
+        _periods.Rows.AddRange(periodRows.ToArray());
+        _periods.ResumeLayout();
         _periodsFit.Refresh();
         _noPeriods.Visible = _allPeriods.Count == 0;
         PlaceEmpty();
 
         _tTaken.Value = App.Money(taken); _tTaken.Sub = _allWeeks.Count == 1 ? "1 week" : $"{_allWeeks.Count} weeks";
-        _tCut.Value = App.Money(cut); _tCut.Sub = $"{App.Db.GetDecimal("cut_percent"):0.##}% of what was taken in";
+        _tCut.Value = App.Money(cut); _tCut.Sub = $"{cutPct:0.##}% of what was taken in";
         _tReceived.Value = App.Money(received); _tReceived.Sub = $"{_allPeriods.Count(p => p.Received.HasValue)} of {_allPeriods.Count} periods paid";
         _tOwed.Value = App.Money(cut - received); _tOwed.Sub = "our cut minus what was received";
 
@@ -216,11 +233,13 @@ public class BooksPage : Page
         _paid.Value = Math.Clamp(App.Db.GetDecimal("we_paid"), _paid.Minimum, _paid.Maximum);
         _binding = false;
         UpdateHistoric();
+        _shownVersion = App.Db.Version;
+        Perf.Log("books", clock);
     }
 
     void UpdateHistoric()
     {
-        decimal received = App.Db.Periods().Sum(p => p.Received ?? 0);
+        decimal received = _allPeriods.Sum(p => p.Received ?? 0);
         decimal h = _historic.Value, paid = _paid.Value;
         _profit.Text = App.Money(h - paid);
         _gain.Text = paid == 0 ? "—" : (h / paid).ToString("0.00", CultureInfo.InvariantCulture);
@@ -229,11 +248,10 @@ public class BooksPage : Page
 
     Period PeriodOf(Week w) => _allPeriods.FirstOrDefault(p => w.Number >= p.FromWeek && w.Number <= p.ToWeek);
 
-    (decimal total, decimal toUs) PeriodTotals(Period p)
+    (decimal total, decimal toUs) PeriodTotals(Period p, decimal cutPct)
     {
-        var weeks = _allWeeks.Where(w => w.Number >= p.FromWeek && w.Number <= p.ToWeek).ToList();
-        decimal total = weeks.Sum(w => Calc.Summarize(w, App.Garments, App.Db.GetBool("include_responsible")).Total);
-        return (total, Math.Round(total * App.Db.GetDecimal("cut_percent") / 100m, 2, MidpointRounding.AwayFromZero));
+        decimal total = _allWeeks.Where(w => w.Number >= p.FromWeek && w.Number <= p.ToWeek).Sum(w => _summaries[w.Id].Total);
+        return (total, Math.Round(total * cutPct / 100m, 2, MidpointRounding.AwayFromZero));
     }
 
     void HighlightWeeks()

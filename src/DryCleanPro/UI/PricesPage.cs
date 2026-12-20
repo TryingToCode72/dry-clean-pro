@@ -15,12 +15,17 @@ public class PricesPage : Page
     readonly Label _status;
     readonly FlatButton _undo, _redo;
     List<Garment> _items = new();
-    readonly List<List<Garment>> _undoStack = new(), _redoStack = new();
-    List<Garment> _before;
+    /// <summary>Dated price changes (a price that starts on a date; older weeks keep the price they had).</summary>
+    List<PriceChange> _changes = new();
+    /// <summary>Prices typed since the last save: asked about (from when?) before they are saved.</summary>
+    readonly List<(int row, bool cash, decimal value)> _pending = new();
+    record State(List<Garment> Items, List<PriceChange> Changes);
+    readonly List<State> _undoStack = new(), _redoStack = new();
+    State _before;
     public override string Title => "Price list";
     public override string Subtitle => "Sheet columns, Hebrew tag words and prices in ₪. Saved as you type.";
 
-    enum C { Name, He1, He2, Credit, Cash, Main, Show }
+    enum C { Name, He1, He2, Credit, Cash, Since, Main, Show }
     static bool IsCheck(int col) => col is (int)C.Main or (int)C.Show;
 
     public PricesPage()
@@ -53,6 +58,10 @@ public class PricesPage : Page
         Col("Item (sheet column)", 210); Col("Hebrew for 1", 160, DataGridViewContentAlignment.MiddleRight);
         Col("Hebrew for 2 or more", 170, DataGridViewContentAlignment.MiddleRight);
         Col("Credit price ₪", 130, DataGridViewContentAlignment.MiddleRight); Col("Cash price ₪", 130, DataGridViewContentAlignment.MiddleRight);
+        Col("Price changes", 250);
+        _grid.Columns[(int)C.Since].ReadOnly = true;
+        _grid.Columns[(int)C.Since].DefaultCellStyle.ForeColor = Theme.Muted;
+        _grid.Columns[(int)C.Since].ToolTipText = "When the price last changed, or a change still to come. Double-click to see or undo changes.";
         Col("Main column", 110, DataGridViewContentAlignment.MiddleCenter); Col("Show on sheet", 120, DataGridViewContentAlignment.MiddleCenter);
         _grid.Columns[(int)C.Show].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
         _grid.Columns[(int)C.Show].MinimumWidth = S(110);
@@ -62,8 +71,8 @@ public class PricesPage : Page
         card.Controls.Add(_status);
 
         var tip = new Callout("info", "Each item is a column on the weekly sheet, in this order. The Hebrew words print on the tags (the first for 1, the second for 2 or more). " +
-            "Main columns are the five columns of your Excel sheet; the rest count as other services in the books. A new price is used for new lines: " +
-            "a price typed by hand on a sheet stays as typed.", Theme.Accent, S(600)) { Dock = DockStyle.Fill };
+            "Main columns are the five columns of your Excel sheet; the rest count as other services in the books. A new price starts on a date you choose: " +
+            "weeks before it keep their old price, so the books of past weeks never change.", Theme.Accent, S(600)) { Dock = DockStyle.Fill };
         var foot = new Panel { Dock = DockStyle.Bottom, Height = tip.Height + S(16), BackColor = Color.White, Padding = Pad(10, 4, 10, 4) };
         foot.Controls.Add(tip);
         card.Controls.Add(foot);
@@ -75,7 +84,8 @@ public class PricesPage : Page
         _grid.CellsChanged = _ => Commit("Paste");
         _grid.AddRowForPaste = () => { if (_grid.Rows.Count > _items.Count + 1) return false; _grid.Rows.Add(); return true; };
         _grid.RawText = Raw;
-        _grid.CellBeginEdit += (s, e) => { if (IsCheck(e.ColumnIndex)) e.Cancel = true; };
+        _grid.CellBeginEdit += (s, e) => { if (IsCheck(e.ColumnIndex) || e.ColumnIndex == (int)C.Since) e.Cancel = true; };
+        _grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0 && e.RowIndex < _items.Count && e.ColumnIndex == (int)C.Since) ShowChanges(e.RowIndex); };
         _grid.CellEndEdit += (s, e) =>
         {
             int row = e.RowIndex, col = e.ColumnIndex;
@@ -90,7 +100,7 @@ public class PricesPage : Page
             if (e.RowIndex < 0 || e.RowIndex >= _items.Count || e.ColumnIndex is not ((int)C.He1 or (int)C.He2)) return;
             var g = _items[e.RowIndex];
             if (g.Active && string.IsNullOrWhiteSpace(e.ColumnIndex == (int)C.He1 ? g.HeSingular : g.HePlural))
-                e.CellStyle.BackColor = Color.FromArgb(255, 247, 230);
+                e.CellStyle.BackColor = Theme.NoteBg;
         };
         _grid.CellMouseClick += (s, e) =>
         {
@@ -124,6 +134,8 @@ public class PricesPage : Page
                 new Menus.Item("Paste", "import", "Ctrl+V", _grid.Paste),
                 new Menus.Item("Fill down", "down", "Ctrl+D", _grid.FillDown),
                 Menus.Sep,
+                new Menus.Item("Price changes of this item…", "history", null, () => { if (_grid.CurrentCell.RowIndex < _items.Count) ShowChanges(_grid.CurrentCell.RowIndex); }),
+                Menus.Sep,
                 new Menus.Item("Delete item", "trash", "Ctrl+Del", DeleteSelected, Danger: true),
             });
         };
@@ -137,7 +149,8 @@ public class PricesPage : Page
         Id = g.Id, Name = g.Name, HeSingular = g.HeSingular, HePlural = g.HePlural, PriceCredit = g.PriceCredit, PriceCash = g.PriceCash,
         SortOrder = g.SortOrder, Active = g.Active, IsMain = g.IsMain,
     };
-    static List<Garment> Snapshot(List<Garment> l) => l.Select(Clone).ToList();
+    State Snapshot() => new(_items.Select(Clone).ToList(), _changes.Select(c => c.Copy()).ToList());
+    static State Copy(State st) => new(st.Items.Select(Clone).ToList(), st.Changes.Select(c => c.Copy()).ToList());
 
     public override void OnShown()
     {
@@ -148,8 +161,12 @@ public class PricesPage : Page
     void Fill()
     {
         var keep = _grid.CurrentCell == null ? (Point?)null : new Point(_grid.CurrentCell.ColumnIndex, _grid.CurrentCell.RowIndex);
-        _items = App.Db.Garments().Select(Clone).ToList();
-        _before = Snapshot(_items);
+        var book = App.Db.PriceBook();
+        book.SyncListPrices(DateTime.Today);          // the list shows the prices in force today
+        _items = book.Garments.Select(Clone).ToList();
+        _changes = book.Changes.Select(c => c.Copy()).ToList();
+        _pending.Clear();
+        _before = Snapshot();
         _grid.Rows.Clear();
         _grid.Rows.Add(_items.Count + 1);   // + the empty line that adds an item
         for (int i = 0; i < _items.Count; i++) Render(i);
@@ -169,6 +186,7 @@ public class PricesPage : Page
         c[(int)C.He2].Value = g.HePlural;
         c[(int)C.Credit].Value = Money(g.PriceCredit);
         c[(int)C.Cash].Value = Money(g.PriceCash);
+        c[(int)C.Since].Value = SinceText(g);
         c[(int)C.Main].Value = g.IsMain ? "Yes" : "No";
         c[(int)C.Show].Value = g.Active ? "Yes" : "No";
         _grid.Rows[i].DefaultCellStyle.ForeColor = g.Active ? Theme.Text : Theme.Muted;
@@ -189,6 +207,7 @@ public class PricesPage : Page
             C.Name => g.Name, C.He1 => g.HeSingular, C.He2 => g.HePlural,
             C.Credit => g.PriceCredit.ToString("0.##", CultureInfo.InvariantCulture),
             C.Cash => g.PriceCash.ToString("0.##", CultureInfo.InvariantCulture),
+            C.Since => SinceText(g),
             C.Main => g.IsMain ? "Yes" : "No", C.Show => g.Active ? "Yes" : "No", _ => "",
         };
     }
@@ -235,8 +254,12 @@ public class PricesPage : Page
                 if (text.Length == 0) v = 0;
                 else if (Parse.Money(text) is { } m && m >= 0) v = m;
                 else { Toast.Show(FindForm(), "A price is a number, like 45 or 22.5", error: true); return false; }
-                if (col == (int)C.Credit) { if (g.PriceCredit == v) return false; g.PriceCredit = v; }
-                else { if (g.PriceCash == v) return false; g.PriceCash = v; }
+                bool cash = col == (int)C.Cash;
+                if ((cash ? g.PriceCash : g.PriceCredit) == v) return false;
+                if (g.Id == 0) { if (cash) g.PriceCash = v; else g.PriceCredit = v; return true; }   // a new item: just its price
+                _pending.RemoveAll(p => p.row == row && p.cash == cash);
+                _pending.Add((row, cash, v));
+                if (cash) g.PriceCash = v; else g.PriceCredit = v;   // shown straight away; saved by Commit (which asks from when)
                 return true;
             }
             case C.Main:
@@ -272,33 +295,133 @@ public class PricesPage : Page
     /// <summary>Saves the list as it is now, keeps the old one for undo and refreshes the sheet.</summary>
     void Commit(string what, bool undoable = true)
     {
+        if (_pending.Count > 0 && !ApplyPending()) { Fill(); return; }   // cancelled: back to the saved prices
         if (undoable && _before != null)
         {
             _undoStack.Add(_before);
             if (_undoStack.Count > 100) _undoStack.RemoveAt(0);
             _redoStack.Clear();
         }
-        Save(_items);
+        Save(new State(_items, _changes));
         Fill();
         UpdateHistoryButtons();
     }
 
-    static void Save(List<Garment> list)
+    static void Save(State st)
     {
         // an undo can bring back an item that was deleted from the file: add it again as new
         var ids = App.Db.Garments().Select(x => x.Id).ToHashSet();
-        foreach (var g in list) if (g.Id != 0 && !ids.Contains(g.Id)) g.Id = 0;
-        App.Db.SaveGarments(list);
+        foreach (var g in st.Items) if (g.Id != 0 && !ids.Contains(g.Id)) g.Id = 0;
+        App.Db.SaveGarments(st.Items);
+        App.Db.SavePriceChanges(st.Changes);
         App.Reload();
+    }
+
+    /// <summary>
+    /// New prices were typed: ask from which date they count. Weeks before that date keep the old price, so their books stay
+    /// the same. Or, when asked, change every week. Without weeks that have orders there is nothing to protect: it just changes.
+    /// </summary>
+    bool ApplyPending()
+    {
+        var saved = App.Db.PriceBook();
+        saved.SyncListPrices(DateTime.Today);
+        var lines = new List<string>();
+        foreach (var (row, cash, value) in _pending)
+        {
+            var g = _items[row];
+            var (oc, ok) = saved.PriceOn(g.Id, DateTime.Today);
+            lines.Add($"{g.Name} {(cash ? "cash" : "credit")}: {Money(cash ? ok : oc)} → {Money(value)}");
+        }
+        bool anyOrders = App.Db.WeekList().Count > 0 && App.Db.AllWeeks().Any(w => w.Rows.Any(r => r.Section != Section.Responsible && !r.IsEmpty));
+        bool all = false;
+        DateTime from = DateTime.Today;
+        if (anyOrders)
+        {
+            var date = new DateTimePicker { Format = DateTimePickerFormat.Custom, CustomFormat = "ddd dd/MM/yyyy", Value = DateTime.Today, Width = S(180), Font = Theme.Body };
+            var allWeeks = new Toggle { Checked = false };
+            if (!Ask.Fields(FindForm(), lines.Count == 1 ? "New price" : $"{lines.Count} new prices",
+                    string.Join("\n", lines) + "\n\nWeeks dated before the start date keep the old price, so past books stay the same. " +
+                    "Turn on \"Every week\" only to correct a price that was wrong all along.",
+                    "Save new price", ("Starts from", date), ("Every week, old ones too", allWeeks))) { _pending.Clear(); return false; }
+            from = date.Value.Date;
+            all = allWeeks.Checked;
+        }
+        else all = true;   // no weeks with orders yet: nothing to keep, the list simply changes
+
+        var book = new PriceBook(_items, _changes);
+        // put the items back to their saved prices first (both prices), then change them the chosen way
+        foreach (var (row, _, _) in _pending)
+        {
+            var g = _items[row];
+            (g.PriceCredit, g.PriceCash) = saved.PriceOn(g.Id, DateTime.Today);
+        }
+        foreach (var (row, cash, value) in _pending)
+        {
+            var g = _items[row];
+            if (all) book.ChangeAll(g.Id, cash ? null : value, cash ? value : null);
+            else book.ChangeFrom(g.Id, from, cash ? null : value, cash ? value : null);
+        }
+        book.SyncListPrices(DateTime.Today);
+        _pending.Clear();
+        if (!all && from > DateTime.Today) Toast.Show(FindForm(), $"New price from {from:d MMM}. Until then the old price stays.");
+        else if (!all) Toast.Show(FindForm(), "New price saved. Older weeks keep their prices.");
+        return true;
+    }
+
+    string SinceText(Garment g)
+    {
+        var list = _changes.Where(c => c.GarmentId == g.Id).OrderBy(c => c.From).ToList();
+        if (list.Count == 0) return "";
+        var next = list.FirstOrDefault(c => c.From.Date > DateTime.Today);
+        if (next != null) return $"{Money(next.Credit)} / {Money(next.Cash)} from {next.From:d MMM}";
+        var now = list.Last(c => c.From.Date <= DateTime.Today);
+        int i = list.IndexOf(now);
+        if (i <= 0) return "";
+        var was = list[i - 1];
+        return $"since {now.From:d MMM yy} · was {Money(was.Credit)}{(was.Cash != was.Credit ? " / " + Money(was.Cash) : "")}";
+    }
+
+    /// <summary>Every dated price of one item, with the option to take a change back.</summary>
+    void ShowChanges(int row)
+    {
+        var g = _items[row];
+        var list = _changes.Where(c => c.GarmentId == g.Id).OrderBy(c => c.From).ToList();
+        if (list.Count == 0)
+        {
+            Ask.Show(FindForm(), $"{g.Name} has had one price all along: {Money(g.PriceCredit)} credit, {Money(g.PriceCash)} cash.\n\nType a new price in its cell to change it from a date on.",
+                "Price changes", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        var items = new List<Menus.Item> { new($"{g.Name}: credit / cash", null) };
+        for (int i = 0; i < list.Count; i++)
+        {
+            var c = list[i];
+            string when = i == 0 ? "before any change" : $"from {c.From:ddd d MMM yyyy}";
+            items.Add(new Menus.Item($"{Money(c.Credit)} / {Money(c.Cash)}  {when}", i == 0 ? "prices" : "history"));
+        }
+        items.Add(Menus.Sep);
+        var last = list[^1];
+        items.Add(new Menus.Item($"Take back the change from {last.From:d MMM yyyy}", "undo", null, () =>
+        {
+            if (Ask.Show(FindForm(), $"Take back the {g.Name} price change from {last.From:d MMM yyyy}? Weeks from that date go back to {Money(list[^2].Credit)} / {Money(list[^2].Cash)}.",
+                    "Price changes", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            _before = Snapshot();
+            var book = new PriceBook(_items, _changes);
+            book.Remove(_changes.First(c => c.GarmentId == g.Id && c.From == last.From));
+            book.SyncListPrices(DateTime.Today);
+            Commit("Price change taken back");
+        }, Danger: true));
+        var rect = _grid.GetCellDisplayRectangle((int)C.Since, row, false);
+        Menus.ShowAt(_grid, _grid.PointToScreen(new Point(rect.X, rect.Bottom)), items);
     }
 
     void Undo()
     {
         if (_grid.IsCurrentCellInEditMode) _grid.CancelEdit();
         if (_undoStack.Count == 0) return;
-        _redoStack.Add(Snapshot(_items));
+        _redoStack.Add(Snapshot());
         var s = _undoStack[^1]; _undoStack.RemoveAt(_undoStack.Count - 1);
-        Save(Snapshot(s));
+        Save(Copy(s));
         Fill();
         UpdateHistoryButtons();
         Toast.Show(FindForm(), "Undone");
@@ -308,9 +431,9 @@ public class PricesPage : Page
     {
         if (_grid.IsCurrentCellInEditMode) return;
         if (_redoStack.Count == 0) return;
-        _undoStack.Add(Snapshot(_items));
+        _undoStack.Add(Snapshot());
         var s = _redoStack[^1]; _redoStack.RemoveAt(_redoStack.Count - 1);
-        Save(Snapshot(s));
+        Save(Copy(s));
         Fill();
         UpdateHistoryButtons();
         Toast.Show(FindForm(), "Redone");
