@@ -54,6 +54,23 @@ Batch 3 (Raf's list, commanded 2026-12-19, "make new version of manager with the
 9. [x] Other books (Mayfair): folder button in the rail, each in its own window/process with its own data; a mutex per data folder.
 10. [x] .NET: kept self-contained (no install on the shop PC) and moved to .NET 10 LTS (.NET 8 support ended Nov 2026). See Decisions.
 
+Batch 4 (Raf's list, commanded 2026-12-22, "fix dry cleaning, first redefine the objectives"):
+1. [ ] Tags print with no borders (no cut lines around A4 tags, nothing around label tags).
+2. [ ] Import fixes discrepancies from the notes: when a row's typed price is more than its counts add up to and the notes name
+   an item (tallis / טלית, tzitzis / ציצית, sweater...), propose the missing count (e.g. Tallit +1). Raf ticks which proposals are
+   right before anything is saved; ticked ones fill the count and drop the typed price (and the week's justified discrepancy).
+3. [ ] Week summary printout (סיכום) all in Hebrew and right-to-left: no אחראי section, Hebrew name for each customer ID
+   (customer list's Hebrew name), only notes written in Hebrew, Hebrew headings, garment names, totals and date. The week summary
+   on the אחראי tag in Hebrew too.
+4. [ ] Customers: a "card didn't go through" section listing flagged customers. Flag from the sheet (right-click a Credit line) or
+   the customer list; the sheet warns when a flagged customer is typed; "Card went through" clears it.
+5. [ ] Tags laid out automatically on A4: biggest tags and font that fit, up to 30 tags a page; more than 30 are split evenly
+   over 2 pages (31 -> 16 + 15), more than 60 over 3, and so on. Fixed grid and labels stay as options.
+6. [ ] Books history clearer: partners' figures with percentages (paid back %, received % of our cut) and charts
+   (received vs our cut per period, where the money stands).
+7. [ ] Resizable sections: drag the edge between sections (sheet and אחראי panel, periods and weeks, Books lists and history,
+   customers and the card section); sizes are remembered, double-click an edge to reset.
+
 Next batch: (empty, add Raf's requests here)
 
 ## Decisions and gotchas
