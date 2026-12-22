@@ -29,7 +29,7 @@ public class SheetPage : Page
     readonly TextBox _justNote, _weekNotes;
     readonly WeekPanel _panel;
     readonly FlatButton _undoBtn, _redoBtn, _panelBtn, _respBtn;
-    readonly Panel _respGap;
+    readonly Edge _respGap;
     readonly SheetHistory _history = new();
     Week _week;
     bool _binding;
@@ -109,7 +109,6 @@ public class SheetPage : Page
 
         _resp = new ResponsiblePanel { Dock = DockStyle.Right };
         _resp.Changed += () => { Recalc(); Record(); };
-        var respGap = _respGap = new Panel { Dock = DockStyle.Right, Width = S(12), BackColor = Theme.Bg };
 
         var sheetCard = new CardPanel { Dock = DockStyle.Fill, Padding = Pad(8, 6, 8, 10) };
         _scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.White, Padding = Pad(10, 4, 10, 10) };
@@ -117,10 +116,11 @@ public class SheetPage : Page
         sheetCard.Controls.Add(_scroll);
         sheetCard.Controls.Add(_sumBar);
         _body.Controls.Add(sheetCard);
-        _body.Controls.Add(respGap);
         _body.Controls.Add(_resp);
         _body.Controls.Add(gap);
         _body.Controls.Add(_formula);
+        // drag the edge between the sheet and the אחראי panel (remembered; double-click or Settings resets it)
+        _respGap = Edge.Attach(_resp, "sheet.resp", _resp.Width, S(240), S(640));
 
         _credit = new SectionView(Section.Credit, App.Db.GetInt("blank_credit_rows"));
         _cash = new SectionView(Section.Cash, App.Db.GetInt("blank_cash_rows"));

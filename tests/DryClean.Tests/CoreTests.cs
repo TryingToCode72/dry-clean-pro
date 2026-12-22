@@ -192,6 +192,22 @@ public class CoreTests : IDisposable
     }
 
     [Fact]
+    public void TypedPricesWithNotesSurviveTheWorkbookAndAreFoundOnImport()
+    {
+        var w = _db.CreateWeek(new DateTime(2026, 12, 6), 16, withResponsibleLine: false);
+        var r = new OrderRow { WeekId = w.Id, Section = Section.Credit, Position = 0, Name = "sample", IdPhone = "3", Notes = "tallis", PriceOverride = 125 };
+        r.Counts[G("Suits")] = 1;
+        _db.SaveRow(r);
+        var path = Path.Combine(Environment.GetEnvironmentVariable("NOTEFIX_SAMPLE_DIR") ?? _dir, "notefix.xlsx");
+        SheetExport.ExportWorkbook(_db, path);
+
+        var res = SheetImport.Read(path, _g, 22);
+        var fix = Assert.Single(NoteFixes.Find(res.Weeks, _ => _g));
+        Assert.Equal(1, fix.Add[G("Tallit")]);
+        Assert.True(fix.AddsUp);
+    }
+
+    [Fact]
     public void WorkbookCarriesCustomersAndPricesAndNoWeeklyCut()
     {
         var w = SheetImport.Read(Fixture("week.csv"), _g, 22).Weeks[0];
@@ -261,7 +277,8 @@ public class CoreTests : IDisposable
         var w = SheetImport.Read(Fixture("week.csv"), _g, 22).Weeks[0];
         var s = Calc.Summarize(w, _g, false);
         var lines = TagBuilder.SummaryLines(w, s);
-        Assert.Contains(lines, l => l.StartsWith("Total: ₪684.00"));
+        Assert.Contains(lines, l => l.StartsWith("סה״כ: ₪684.00"));
+        Assert.All(lines, l => Assert.DoesNotContain("Total", l));
         Assert.DoesNotContain(lines, l => l.Contains("150.48"));
     }
 
@@ -429,5 +446,78 @@ public class CoreTests : IDisposable
         Assert.Equal(new[] { a.Id, b.Id }, all.Select(w => w.Id));
         Assert.Equal(3, all[0].Rows.First(x => x.Section == Section.Credit).Count(G("Pants")));
         Assert.Equal(1, all[1].Rows.First(x => x.Section == Section.Responsible).Count(G("Suits")));
+    }
+
+    OrderRow Line(Section s, string name, decimal price, string notes, params (string g, int n)[] counts)
+    {
+        var r = new OrderRow { Section = s, Name = name, PriceOverride = price, Notes = notes };
+        foreach (var (g, n) in counts) r.Counts[G(g)] = n;
+        return r;
+    }
+
+    [Fact]
+    public void NotesExplainTheGapAndTheFixIsOnlyAppliedWhenAsked()
+    {
+        var w = new Week { JustifiedDiscrepancy = 135 };
+        var tallis = Line(Section.Credit, "a", 125, "tallis", ("Suits", 1));
+        var glued = Line(Section.Credit, "b", 57, "also וציצית", ("Pants", 1));
+        var two = Line(Section.Cash, "c", 70, "2 sweaters");
+        var stain = Line(Section.Credit, "d", 163, "stain on bottom of tie", ("Suits", 2), ("Ties", 1));   // adds up already
+        var odd = Line(Section.Credit, "e", 100, "tallit", ("Suits", 1));                                  // 30 short, not 55
+        var none = Line(Section.Credit, "f", 80, "paid later", ("Suits", 1));                              // nothing named
+        w.Rows.AddRange(new[] { tallis, glued, two, stain, odd, none });
+        var fixes = NoteFixes.Find(new[] { w }, _ => _g);
+        Assert.Equal(new[] { "a", "b", "e", "c" }, fixes.Select(f => f.Row.Name));   // Credit lines first, then Cash
+        Assert.Equal(1, fixes[0].Add[G("Tallit")]);
+        Assert.Equal(1, fixes[1].Add[G("Tzitzit")]);
+        Assert.Equal(2, fixes[3].Add[G("Sweater")]);
+        Assert.True(fixes[0].AddsUp && fixes[1].AddsUp && fixes[3].AddsUp);
+        Assert.False(fixes[2].AddsUp);
+        Assert.Equal(0, tallis.Count(G("Tallit")));   // nothing changes until applied
+
+        NoteFixes.Apply(fixes[0]);
+        Assert.Equal(1, tallis.Count(G("Tallit")));
+        Assert.Null(tallis.PriceOverride);
+        Assert.Equal(125, Calc.Price(tallis, _g));
+        Assert.Equal(80, w.JustifiedDiscrepancy);
+    }
+
+    [Fact]
+    public void TagsSplitEvenlyOverTheFewestPages()
+    {
+        Assert.Equal(new[] { 30 }, TagPages.Split(30));
+        Assert.Equal(new[] { 16, 15 }, TagPages.Split(31));
+        Assert.Equal(new[] { 30, 30 }, TagPages.Split(60));
+        Assert.Equal(new[] { 21, 20, 20 }, TagPages.Split(61));
+        Assert.Equal(new[] { 1 }, TagPages.Split(1));
+        Assert.Empty(TagPages.Split(0));
+    }
+
+    [Fact]
+    public void HebrewNotesAreToldApart()
+    {
+        Assert.True(Hebrew.IsMostlyHebrew("לא לגהץ חזק על הצוורון"));
+        Assert.True(Hebrew.IsMostlyHebrew("טלית"));
+        Assert.False(Hebrew.IsMostlyHebrew("also ציצית please"));
+        Assert.False(Hebrew.IsMostlyHebrew("stains"));
+        Assert.False(Hebrew.IsMostlyHebrew(""));
+    }
+
+    [Fact]
+    public void CardFlagsStayUntilPaidAndFollowAnIdChange()
+    {
+        _db.SaveCustomer(new Customer { Id = 7, NameEn = "x" });
+        var f = new CardFlag { CustomerId = 7, WeekNumber = 12, Amount = 70, Note = "declined" };
+        _db.SaveCardFlag(f);
+        Assert.True(Assert.Single(_db.CardFlags()).Open);
+        _db.SaveCustomer(new Customer { Id = 8, NameEn = "x" }, oldId: 7);
+        Assert.Equal(8, _db.CardFlags()[0].CustomerId);
+        f.CustomerId = 8; f.PaidOn = new DateTime(2026, 12, 20);
+        _db.SaveCardFlag(f);
+        var back = Assert.Single(_db.CardFlags());
+        Assert.False(back.Open);
+        Assert.Equal(70, back.Amount);
+        _db.DeleteCustomer(8);
+        Assert.Empty(_db.CardFlags());
     }
 }

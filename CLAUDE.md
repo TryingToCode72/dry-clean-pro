@@ -55,23 +55,27 @@ Batch 3 (Raf's list, commanded 2026-12-19, "make new version of manager with the
 10. [x] .NET: kept self-contained (no install on the shop PC) and moved to .NET 10 LTS (.NET 8 support ended Nov 2026). See Decisions.
 
 Batch 4 (Raf's list, commanded 2026-12-22, "fix dry cleaning, first redefine the objectives"; spec = Raf's file + the coordinator's
-fuller prompts, whose "assumption" lines Raf hasn't confirmed):
-1. [ ] Tags print with no borders or cut lines, the same in preview, on paper and in a PDF. Tag text unchanged.
-2. [ ] Import fixes discrepancies from the notes: where a line's typed price is above what its counts add up to and the notes name
+fuller prompts, whose "assumption" lines Raf hasn't confirmed), all done in the "Batch upgrade 4" commit (v1.4.0):
+1. [x] Tags print with no borders or cut lines, the same in preview, on paper and in a PDF. Tag text unchanged.
+2. [x] Import fixes discrepancies from the notes: where a line's typed price is above what its counts add up to and the notes name
    an item (tallis / טלית, tzitzis / ציצית, sweater...), propose the missing count. Review list before saving: customer, note,
    count now, suggested count, price gap. Nothing ticked at the start (button to tick the ones that add up exactly). Ticked ones fill
    the count and drop the typed price (and the week's justified discrepancy). Gaps the notes can't explain are listed, unchanged.
-3. [ ] Week summary printout (סיכום) all in Hebrew and right-to-left: titles, columns, garment names, totals, dates. No אחראי section,
-   Hebrew name for each customer ID (customer list's Hebrew name), only notes written in Hebrew. Warn before printing when an ID
-   has no Hebrew name. The week summary on the אחראי tag in Hebrew too.
-4. [ ] Customers: a "card didn't go through" section: name, week and amount. Flag from the sheet (right-click a Credit line) or the
+3. [x] Week summary printout (סיכום) all in Hebrew and right-to-left: titles, columns, garment names, totals, dates. No אחראי section,
+   the Hebrew name looked up for each customer ID (Raf: "it should retrieve the hebrew name for that id"), only notes written in
+   Hebrew. IDs with no Hebrew name on file print the sheet's name and are listed after printing. The אחראי-tag summary in Hebrew too.
+4. [x] Customers: a "card didn't go through" section: name, week and amount. Flag from the sheet (right-click a Credit line) or the
    customer list; the sheet warns when a flagged customer comes in again; the flag stays until marked paid; past flags are kept.
-5. [ ] Tags laid out automatically on A4: biggest tags and font that fit with no text cut off, up to 30 a page; above 30 the fewest
+5. [x] Tags laid out automatically on A4: biggest tags and font that fit with no text cut off, up to 30 a page; above 30 the fewest
    pages, split evenly (31 -> 16 + 15); every tag in one print run the same size. Fixed grid and labels stay as options.
-6. [ ] Books history at a glance: income by week (credit vs cash), our cut, paid vs still owed, partners' figures, each with
-   percentages and the change from the previous period; clear charts; fast; works in colour-blind mode.
-7. [ ] Resizable sections on every page: drag the edge between sections, sizes remembered after a restart, minimum sizes, a reset
+6. [x] Books history at a glance: income by week (credit vs cash), our cut, paid vs still owed, partners' figures, each with
+   percentages and the change from the previous period; clear charts; fast.
+7. [x] Resizable sections on every page: drag the edge between sections, sizes remembered after a restart, minimum sizes, a reset
    button (Settings); works on a 1366 px laptop and at 150 %.
+8. [x] Colour-blind friendly everywhere (Raf: "the whole ui for everything", a setting or just corrections): the normal look uses
+   colour pairs red-green colour-blind people can tell apart, and nothing relies on colour alone (▲ ▼ ● symbols, words, patterns)
+   on every page, dialog, chart and printout; the existing setting stays for the stronger version.
+9. [x] Tested on a fresh install and the demo books under Wine at 100 %, 1366 px and 150 %; 1.3.0 features rechecked; self-scored 9/10.
 
 Next batch: (empty, add Raf's requests here)
 
@@ -117,6 +121,19 @@ Next batch: (empty, add Raf's requests here)
 - Colour-blind: setting `colorblind`; Theme colours are static fields set by Theme.ApplyPalette, so a change rebuilds the main window
   (MainForm.Rebuild -> Program's loop, same session, no PIN; it keeps the window's place and reopens Settings).
 - ColumnFitter sets FillWeight from what each column needs; DataGridView's Fill overflowed sideways when it had to clamp a column.
+- Card flags (batch 4): table card_flags (customer_id, week_number, date, amount, note, paid_on NULL = open). App.CardFlags / App.OpenFlags(id)
+  are cached and cleared by App.Reload. DeleteCustomer deletes them; an ID change moves them. UI in UI/CardFlags.cs (FlagsPanel, CardFlagUi).
+- Note fixes (batch 4): Core NoteFixes.Find/Apply; WorkbookIO.Import shows NoteFixDialog after the chooser. Nothing is applied unless ticked.
+- Tags (batch 4): setting tag_layout = auto (default; old "sheet" means auto) | grid | label. TagPrinter.PlanAuto picks the biggest common
+  font for all tags of a run; TagPages.Split(n, 30) splits evenly. No borders anywhere. `--render-sample` also renders a 31-tag run.
+- Hebrew summary (batch 4): Reports.WeekSummary is RTL (columns reversed by Rtl()); names via Customer.NameHe by ID, missing IDs toasted
+  after the preview; only notes where Hebrew.IsMostlyHebrew. The אחראי-tag summary lines are Hebrew (TagBuilder.SummaryLines).
+- Colours (batch 4): status colours are validated for red-green colour blindness (normal Success 0,105,158 / Warning 176,113,0 /
+  Danger 155,29,90; stronger 0,76,153 / 138,90,0 / 139,22,80). Theme.Flag always adds ▲ ▼ ●. Chart series Theme.SeriesCredit/Cash/Cut.
+  Don't use ✓ in text (Segoe UI may not have it; Wine shows a box): use Icons "check" or words.
+- Resizable sections (batch 4): UI/Edge.cs (a Splitter) via Edge.Attach(panel, key, default, min, otherMin); setting split.<key> in 100 % px.
+  It keeps the wanted size and re-clamps on every parent resize. Double-click is detected by timing (Splitter eats DoubleClick).
+- Books History (UI/HistoryView.cs) is one owner-drawn control; BooksPage's Segmented switch, settings books_view / books_range.
 
 ## Build and test
 - Build: `dotnet build`, tests: `dotnet test` (DryClean.Core logic + xunit).

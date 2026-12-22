@@ -40,9 +40,11 @@ public static class Theme
     public static Color Text = Color.FromArgb(12, 30, 40);
     public static Color Muted = Color.FromArgb(90, 112, 124);      // 5:1 on white
     public static Color Faint = Color.FromArgb(190, 204, 211);
-    public static Color Success = Color.FromArgb(4, 120, 87);
-    public static Color Warning = Color.FromArgb(180, 83, 9);
-    public static Color Danger = Color.FromArgb(190, 18, 60);
+    // status colours that red-green colour-blind people can tell apart too (checked with the dataviz validator, all pairs):
+    // blue = ok / paid, amber = to check, berry = problem. Never green against red.
+    public static Color Success = Color.FromArgb(0, 105, 158);
+    public static Color Warning = Color.FromArgb(176, 113, 0);
+    public static Color Danger = Color.FromArgb(155, 29, 90);
 
     // manual (hand-typed) price cells, missing info, rows to look at
     public static Color ManualBg = Color.FromArgb(255, 241, 222);
@@ -68,11 +70,11 @@ public static class Theme
             Money = Color.FromArgb(4, 120, 87);
             Border = Color.FromArgb(222, 231, 236); GridLine = Color.FromArgb(232, 238, 242);
             Muted = Color.FromArgb(90, 112, 124); Faint = Color.FromArgb(190, 204, 211);
-            Success = Color.FromArgb(4, 120, 87); Warning = Color.FromArgb(180, 83, 9); Danger = Color.FromArgb(190, 18, 60);
+            Success = Color.FromArgb(0, 105, 158); Warning = Color.FromArgb(176, 113, 0); Danger = Color.FromArgb(155, 29, 90);
             ManualBg = Color.FromArgb(255, 241, 222); ManualInk = Color.FromArgb(194, 65, 12); NoteBg = Color.FromArgb(255, 251, 235);
             return;
         }
-        // blue for good / money in, vermilion for problems, dark gold for "look at this": the classic colour-blind safe trio
+        // stronger: deep blue for good / money in, dark berry for problems, dark gold for "look at this", darker text and lines
         Accent = Color.FromArgb(0, 90, 181);         // strong blue (white text 7:1)
         Accent2 = Color.FromArgb(0, 70, 150);
         Accent3 = Color.FromArgb(0, 114, 178);
@@ -85,9 +87,9 @@ public static class Theme
         GridLine = Color.FromArgb(200, 210, 218);
         Muted = Color.FromArgb(62, 78, 88);          // 8:1 on white
         Faint = Color.FromArgb(140, 156, 166);
-        Success = Color.FromArgb(0, 90, 181);
-        Warning = Color.FromArgb(140, 92, 0);         // dark gold
-        Danger = Color.FromArgb(204, 51, 0);          // vermilion
+        Success = Color.FromArgb(0, 76, 153);
+        Warning = Color.FromArgb(138, 90, 0);         // dark gold
+        Danger = Color.FromArgb(139, 22, 80);         // dark berry (vermilion and gold looked the same to protans)
         ManualBg = Color.FromArgb(255, 226, 160);
         ManualInk = Color.FromArgb(110, 60, 0);
         NoteBg = Color.FromArgb(255, 240, 190);
@@ -95,11 +97,14 @@ public static class Theme
 
     /// <summary>The status colours of either set, for the preview in Settings.</summary>
     public static (Color success, Color warning, Color danger, Color manualBg, Color manualInk) Swatches(bool colorBlind) => colorBlind
-        ? (Color.FromArgb(0, 90, 181), Color.FromArgb(140, 92, 0), Color.FromArgb(204, 51, 0), Color.FromArgb(255, 226, 160), Color.FromArgb(110, 60, 0))
-        : (Color.FromArgb(4, 120, 87), Color.FromArgb(180, 83, 9), Color.FromArgb(190, 18, 60), Color.FromArgb(255, 241, 222), Color.FromArgb(194, 65, 12));
+        ? (Color.FromArgb(0, 76, 153), Color.FromArgb(138, 90, 0), Color.FromArgb(139, 22, 80), Color.FromArgb(255, 226, 160), Color.FromArgb(110, 60, 0))
+        : (Color.FromArgb(0, 105, 158), Color.FromArgb(176, 113, 0), Color.FromArgb(155, 29, 90), Color.FromArgb(255, 241, 222), Color.FromArgb(194, 65, 12));
 
-    /// <summary>In colour-blind mode a figure also gets a symbol, so it never depends on colour alone: ▲ up/ok, ▼ down/problem, ● to check.</summary>
-    public static string Flag(string text, int sign) => !ColorBlind || string.IsNullOrEmpty(text) ? text : (sign > 0 ? "▲ " : sign < 0 ? "▼ " : "● ") + text;
+    /// <summary>A coloured figure also gets a symbol, so it never depends on colour alone: ▲ up/ok, ▼ down/problem, ● to check.</summary>
+    public static string Flag(string text, int sign) => string.IsNullOrEmpty(text) ? text : (sign > 0 ? "▲ " : sign < 0 ? "▼ " : "● ") + text;
+
+    // chart series (dataviz reference slots 1-3, validated for colour blindness): credit, cash, our cut
+    public static readonly Color SeriesCredit = Color.FromArgb(37, 125, 224), SeriesCash = Color.FromArgb(244, 114, 48), SeriesCut = Color.FromArgb(0, 184, 148);
 
     public const string FontName = "Segoe UI";
     public static readonly string SemiName = FontFamily.Families.Any(f => f.Name == "Segoe UI Semibold") ? "Segoe UI Semibold" : FontName;
@@ -178,7 +183,7 @@ public static class Theme
         return b;
     }
 
-    public static FlatButton SuccessButton(string text, EventHandler onClick = null) => MakeButton(text, Success, Color.FromArgb(4, 120, 87), Color.White, onClick);
+    public static FlatButton SuccessButton(string text, EventHandler onClick = null) => MakeButton(text, Success, Mix(Success, Color.Black, 0.15f), Color.White, onClick);
 
     static FlatButton MakeButton(string text, Color back, Color hover, Color fore, EventHandler onClick, Color? border = null)
     {

@@ -36,6 +36,20 @@ public static class Hebrew
     public const string Cash = "מזומן";
     public const string Responsible = "אחראי";
     public const string WithGod = "בעז\"ה";
+    public const string Credit = "אשראי";
+    public const string Week = "שבוע";
+    public const string Unexplained = "לא מוסבר";
+
+    public static string Orders(int n) => n == 1 ? "הזמנה אחת" : $"{n} הזמנות";
+    public static string Pieces(int n) => n == 1 ? "פריט אחד" : $"{n} פריטים";
+
+    /// <summary>True when most of the letters are Hebrew ("כתם על השרוול" yes, "also ציצית" no).</summary>
+    public static bool IsMostlyHebrew(string s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return false;
+        int he = s.Count(ch => ch >= '\u05D0' && ch <= '\u05EA'), other = s.Count(ch => char.IsLetter(ch) && !(ch >= '\u0590' && ch <= '\u05FF'));
+        return he > 0 && he >= other;
+    }
 }
 
 public static class TagBuilder
@@ -111,20 +125,19 @@ public static class TagBuilder
     /// <summary>
     /// The checks v3.py printed to the console (Target vs Retrieved, Expected vs Calculated), as a list of problems.
     /// </summary>
-    /// <summary>The short week summary printed on the אחראי tag.</summary>
+    /// <summary>The short week summary printed on the אחראי tag, in Hebrew.</summary>
     public static List<string> SummaryLines(Week week, WeekSummary s, string currency = "₪")
     {
         string M(decimal v) => currency + v.ToString("#,0.00", System.Globalization.CultureInfo.InvariantCulture);
-        string O(int n) => n == 1 ? "1 order" : $"{n} orders";
         var l = new List<string>
         {
-            $"Week {week.Number} · {week.Date:dd/MM/yyyy}",
-            $"Credit: {O(s.Credit.Orders)} · {M(s.Credit.Price)}",
-            $"Cash: {O(s.Cash.Orders)} · {M(s.Cash.Price)}",
-            $"Total: {M(s.Total)}",
-            $"{O(s.All.Orders)} · {s.All.Pieces} {(s.All.Pieces == 1 ? "piece" : "pieces")}",
+            $"{Hebrew.Week} {week.Number} · {week.Date:dd/MM/yyyy}",
+            $"{Hebrew.Credit}: {Hebrew.Orders(s.Credit.Orders)} · {M(s.Credit.Price)}",
+            $"{Hebrew.Cash}: {Hebrew.Orders(s.Cash.Orders)} · {M(s.Cash.Price)}",
+            $"{Hebrew.Total}: {M(s.Total)}",
+            $"{Hebrew.Orders(s.All.Orders)} · {Hebrew.Pieces(s.All.Pieces)}",
         };
-        if (s.Unexplained != 0) l.Add($"Unexplained: {M(s.Unexplained)}");
+        if (s.Unexplained != 0) l.Add($"{Hebrew.Unexplained}: {M(s.Unexplained)}");
         return l;
     }
 

@@ -46,6 +46,21 @@ public class Customer
     public string TagName => string.IsNullOrWhiteSpace(NameHe) ? NameEn : NameHe;
 }
 
+/// <summary>A customer whose card didn't go through. Open until it is marked paid; paid ones are kept as history.</summary>
+public class CardFlag
+{
+    public long Id { get; set; }
+    public long CustomerId { get; set; }
+    /// <summary>The week of the order that couldn't be charged (0 when flagged from the customer list).</summary>
+    public int WeekNumber { get; set; }
+    public DateTime Date { get; set; } = DateTime.Today;
+    public decimal Amount { get; set; }
+    public string Note { get; set; } = "";
+    /// <summary>When it was marked paid; null while still open.</summary>
+    public DateTime? PaidOn { get; set; }
+    public bool Open => PaidOn == null;
+}
+
 /// <summary>One weekly sheet.</summary>
 public class Week
 {

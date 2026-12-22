@@ -24,10 +24,12 @@ public class BooksPage : Page
     public BooksPage(MainForm main)
     {
         _main = main;
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 1, BackColor = Theme.Bg };
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 3, ColumnCount = 1, BackColor = Theme.Bg };
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, S(126)));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, S(54)));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Controls.Add(root);
+        _root = root;
 
         var tiles = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, Margin = new Padding(0), BackColor = Theme.Bg };
         for (int i = 0; i < 4; i++) tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
@@ -87,13 +89,29 @@ public class BooksPage : Page
         };
         tiles.Controls.Add(hist, 4, 0);
         root.Controls.Add(tiles, 0, 0);
+        _tiles = tiles;
+
+        // Periods & weeks (the lists) or History (the charts); the history range on the right
+        var switchBar = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), BackColor = Theme.Bg };
+        _view = new Segmented(new[] { "Periods & weeks", "History" }, new[] { "table", "books" }) { Location = Pt(0, 2), AccessibleDescription = "Show the lists or the history charts" };
+        _range = new Segmented(new[] { "4 weeks", "13 weeks", "52 weeks", "All" }) { AccessibleDescription = "How many weeks the history shows", Visible = false };
+        _rangeCap = Theme.Label("SHOW", Theme.Caption, Theme.Muted); _rangeCap.Visible = false;
+        switchBar.Controls.AddRange(new Control[] { _view, _range, _rangeCap });
+        switchBar.Resize += (s, e) =>
+        {
+            _range.Location = new Point(switchBar.Width - _range.Width, S(2));
+            _rangeCap.Location = new Point(_range.Left - _rangeCap.Width - S(10), S(15));
+        };
+        root.Controls.Add(switchBar, 0, 1);
         _historic.ValueChanged += (s, e) => { if (!_binding) { App.Db.Set("historic_received", _historic.Value.ToString(CultureInfo.InvariantCulture)); UpdateHistoric(); } };
         _paid.ValueChanged += (s, e) => { if (!_binding) { App.Db.Set("we_paid", _paid.Value.ToString(CultureInfo.InvariantCulture)); UpdateHistoric(); } };
 
-        var lists = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = new Padding(0), BackColor = Theme.Bg };
-        lists.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
-        lists.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
-        root.Controls.Add(lists, 0, 1);
+        var content = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), BackColor = Theme.Bg };
+        root.Controls.Add(content, 0, 2);
+        var lists = _lists = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg };
+        _history = new HistoryView { Dock = DockStyle.Fill, Visible = false };
+        content.Controls.Add(lists);
+        content.Controls.Add(_history);
 
         _periods = MakeGrid();
         foreach (var (n, h, w) in new[] { ("Name", "PERIOD", 22), ("Weeks", "WEEKS", 12), ("Total", "TOTAL", 17), ("ToUs", "TO US", 16), ("Received", "RECEIVED", 17), ("Diff", "DIFFERENCE", 16) })
@@ -105,10 +123,11 @@ public class BooksPage : Page
         _periods.SelectionMode = DataGridViewSelectionMode.CellSelect;
         _periods.CellEndEdit += (s, e) => PeriodEdited(e.RowIndex, e.ColumnIndex);
         _periods.SelectionChanged += (s, e) => HighlightWeeks();
-        lists.Controls.Add(Card("Settlement periods", "Like your Totals sheets. Type what Best Clean paid in RECEIVED.", _periods, Pad(0, 0, 12, 0),
+        var periodsCard = Card("Settlement periods", "Like your Totals sheets. Type what Best Clean paid in RECEIVED.", _periods, new Padding(0),
             WithIcon(Theme.Primary("New period", (s, e) => NewPeriod()), "plus", Color.White),
             Theme.Tool("print", "Print statement", (s, e) => PrintPeriod()),
-            WithIcon(Theme.DangerButton("Delete", (s, e) => DeletePeriod()), "trash", Theme.Danger)), 0, 0);
+            WithIcon(Theme.DangerButton("Delete", (s, e) => DeletePeriod()), "trash", Theme.Danger));
+        periodsCard.Dock = DockStyle.Left;
 
         _weeks = MakeGrid();
         foreach (var (n, h, w) in new[] { ("No", "WEEK", 8), ("Date", "DATE", 14), ("Credit", "CREDIT", 13), ("Cash", "CASH", 12), ("Total", "TOTAL", 13), ("Cut", "OUR CUT", 12), ("Pcs", "PIECES", 9), ("Sum", "UNEXPLAINED", 12), ("Period", "PERIOD", 12) })
@@ -116,10 +135,14 @@ public class BooksPage : Page
         foreach (var n in new[] { "Credit", "Cash", "Total", "Cut", "Pcs", "Sum" }) _weeks.Columns[n].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
         _weeks.ReadOnly = true;
         _weeks.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) _main.OpenWeek(_allWeeks[e.RowIndex].Id); };
-        lists.Controls.Add(Card("Weeks", "Double-click a week to open its sheet.", _weeks, new Padding(0),
+        var weeksCard = Card("Weeks", "Double-click a week to open its sheet.", _weeks, new Padding(0),
             Theme.Tool("sheet", "Open week", (s, e) => { if (_weeks.CurrentRow != null) _main.OpenWeek(_allWeeks[_weeks.CurrentRow.Index].Id); }),
             Theme.Tool("import", "Import…", (s, e) => Import()),
-            Theme.Tool("export", "Export…", (s, e) => ExportAll())), 1, 0);
+            Theme.Tool("export", "Export…", (s, e) => ExportAll()));
+        lists.Controls.Add(weeksCard);
+        lists.Controls.Add(periodsCard);
+        // drag the edge between the two lists; until then the periods take 42 % of the width
+        Edge.Attach(periodsCard, "books.periods", () => lists.Width * 42 / 100, S(380), S(460));
         // on narrow screens the least important columns step aside instead of every figure being cut off
         _weeksFit = new ColumnFitter(_weeks, "Pcs", "Credit", "Cash");
         _periodsFit = new ColumnFitter(_periods, "Weeks", "Total");
@@ -127,8 +150,46 @@ public class BooksPage : Page
         _periods.Controls.Add(_noPeriods);
         _periods.Resize += (s, e) => PlaceEmpty();
         // Tab starts in the weeks list, not in the Historic box
-        lists.TabIndex = 0; tiles.TabIndex = 1;
-        lists.Controls[1].TabIndex = 0; lists.Controls[0].TabIndex = 1;
+        content.TabIndex = 0; switchBar.TabIndex = 1; tiles.TabIndex = 2;
+        weeksCard.TabIndex = 0; periodsCard.TabIndex = 1;
+
+        _view.Changed += () => { App.Db.Set("books_view", _view.Index == 1 ? "history" : ""); ShowView(); };
+        _range.Changed += () => { App.Db.Set("books_range", RangeWeeks[_range.Index].ToString()); _history.Range = RangeWeeks[_range.Index]; };
+        int saved = App.Db.GetInt("books_range");
+        _range.Index = Math.Max(0, Array.IndexOf(RangeWeeks, saved > 0 || App.Db.Get("books_range") == "0" ? saved : 13));
+        _history.Range = RangeWeeks[_range.Index];
+        _view.Index = App.Db.Get("books_view") == "history" ? 1 : 0;
+        ShowView();
+    }
+
+    static readonly int[] RangeWeeks = { 4, 13, 52, 0 };
+    readonly TableLayoutPanel _root, _tiles;
+    readonly Panel _lists;
+    readonly HistoryView _history;
+    readonly Segmented _view, _range;
+    readonly Label _rangeCap;
+
+    // the history has its own figures, so the all-weeks tiles step aside and the charts get the room
+    void ShowView()
+    {
+        bool h = _view.Index == 1;
+        _root.SuspendLayout();
+        _tiles.Visible = !h;
+        _root.RowStyles[0].Height = h ? 0 : S(126);
+        _lists.Visible = !h;
+        _history.Visible = h;
+        _range.Visible = _rangeCap.Visible = h;
+        _root.ResumeLayout();
+        if (h) FillHistory();
+    }
+
+    void FillHistory()
+    {
+        if (_view.Index != 1) return;   // (Visible is false until the page itself is on screen)
+        decimal cutPct = App.Db.GetDecimal("cut_percent");
+        var weeks = _allWeeks.Select(w => { var s = _summaries[w.Id]; return new HistoryView.WeekPoint(w.Number, w.Date, s.Credit.Price, s.Cash.Price, s.OurCut, s.All.Pieces); }).ToList();
+        var periods = _allPeriods.Select(p => new HistoryView.PeriodPoint(p.Name, p.FromWeek, p.ToWeek, PeriodTotals(p, cutPct).toUs, p.Received)).ToList();
+        _history.SetData(weeks, periods, App.Db.GetDecimal("historic_received"), App.Db.GetDecimal("we_paid"), cutPct);
     }
 
     void PlaceEmpty() => _noPeriods.Bounds = new Rectangle(1, _periods.ColumnHeadersHeight, Math.Max(0, _periods.ClientSize.Width - 2), Math.Max(0, _periods.ClientSize.Height - _periods.ColumnHeadersHeight - 1));
@@ -233,6 +294,7 @@ public class BooksPage : Page
         _paid.Value = Math.Clamp(App.Db.GetDecimal("we_paid"), _paid.Minimum, _paid.Maximum);
         _binding = false;
         UpdateHistoric();
+        FillHistory();
         _shownVersion = App.Db.Version;
         Perf.Log("books", clock);
     }
@@ -262,6 +324,7 @@ public class BooksPage : Page
         {
             bool inP = _allWeeks[i].Number >= p.FromWeek && _allWeeks[i].Number <= p.ToWeek;
             _weeks.Rows[i].DefaultCellStyle.BackColor = inP ? Theme.AccentLight : Color.White;
+            _weeks.Rows[i].DefaultCellStyle.Font = inP ? Theme.BodyBold : null;   // not only a tint
         }
     }
 

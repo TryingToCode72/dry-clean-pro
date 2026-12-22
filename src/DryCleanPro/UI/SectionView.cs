@@ -188,7 +188,12 @@ public class SectionView : Panel
             new("Move line up", "up", null, () => MoveRow(-1)),
             new("Move line down", "down", null, () => MoveRow(1)),
         };
-        if (_section == Section.Credit) { items.Add(Menus.Sep); items.Add(new("Find a customer…", "search", Shortcuts.Text("sheet.find"), FindCustomer)); }
+        if (_section == Section.Credit)
+        {
+            items.Add(Menus.Sep);
+            items.Add(new("Find a customer…", "search", Shortcuts.Text("sheet.find"), FindCustomer));
+            items.Add(new("Card didn't go through…", "alert", null, FlagCard, Hint: "Puts the customer on the Customers page list until paid"));
+        }
         items.Add(Menus.Sep);
         items.Add(new("Cut", "export", "Ctrl+X", () => { _grid.CopySelection(); _grid.ClearSelection_(); }));
         items.Add(new("Copy", "table", "Ctrl+C", _grid.CopySelection));
@@ -197,6 +202,26 @@ public class SectionView : Panel
         items.Add(Menus.Sep);
         items.Add(new("Delete line", "trash", "Ctrl+Del", DeleteSelectedRows, Danger: true));
         return items;
+    }
+
+    /// <summary>Right-click a Credit line: flag the customer's card for this week's order (its price as the amount).</summary>
+    void FlagCard()
+    {
+        if (_grid.CurrentCell == null || _week == null) return;
+        int row = _grid.CurrentCell.RowIndex;
+        if (row < 0 || row >= _rows.Count) return;
+        var r = _rows[row];
+        if (r.CustomerId is not long id || !App.Customers.ContainsKey(id))
+        {
+            Toast.Show(FindForm(), "Give the line a customer ID from the list first", error: true);
+            return;
+        }
+        if (App.OpenFlags(id).Any(f => f.WeekNumber == _week.Number))
+        {
+            Toast.Show(FindForm(), $"Already flagged for week {_week.Number}: see the Customers page");
+            return;
+        }
+        if (CardFlagUi.Add(FindForm(), id, _week.Number, _week.Date, Calc.Price(r, _prices), r.Notes)) RenderAll();
     }
 
     /// <summary>The find-a-customer shortcut: looks up the customer for the current Credit line.</summary>
@@ -400,6 +425,16 @@ public class SectionView : Panel
         }
         bool match = TagBuilder.NamesMatch(r.Name, c);
         var who = string.Join(" / ", new[] { c.NameHe, c.NameEn }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        // a card that didn't go through on an earlier order: warn every time they come in until it is marked paid
+        var open = App.OpenFlags(id).Where(f => _week == null || f.WeekNumber != _week.Number).ToList();
+        if (open.Count > 0)
+        {
+            cell.Value = Theme.Flag("card didn't go through, " + string.Join(", ", open.Select(CardFlagUi.Short)) + " · " + who, -1);
+            cell.Style.ForeColor = Theme.Danger;
+            cell.ToolTipText = "Their card didn't go through last time and it isn't marked paid. Settle it on the Customers page.";
+            return;
+        }
+        cell.ToolTipText = "";
         cell.Value = match ? who : Theme.Flag("name differs: " + who, 0);
         cell.Style.ForeColor = match ? Theme.Success : Theme.Warning;
     }
@@ -504,6 +539,21 @@ public class SectionView : Panel
         RenderTotal();
         if (grew) UpdateHeight();
         Changed?.Invoke();
+        WarnFlagged(rows);
+    }
+
+    // a customer whose card didn't go through comes in again: say so once, as the line is filled in
+    readonly HashSet<(long week, long customer)> _warned = new();
+    void WarnFlagged(IEnumerable<int> rows)
+    {
+        if (_section != Section.Credit || _week == null) return;
+        foreach (var i in rows.Distinct())
+        {
+            if (i < 0 || i >= _rows.Count || _rows[i].CustomerId is not long id) continue;
+            var open = App.OpenFlags(id).Where(f => f.WeekNumber != _week.Number).ToList();
+            if (open.Count == 0 || !_warned.Add((_week.Id, id))) continue;
+            Toast.Show(FindForm(), $"{CardFlagUi.NameOf(id)}: card didn't go through ({string.Join(", ", open.Select(CardFlagUi.Short))}), not paid yet", error: true);
+        }
     }
 
     void Persist(int i)

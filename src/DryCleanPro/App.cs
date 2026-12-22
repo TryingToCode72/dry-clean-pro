@@ -86,6 +86,11 @@ public static class App
     /// <summary>The garments with the prices of that week's date: a later price change never alters an old week.</summary>
     public static List<Garment> GarmentsFor(Week w) => w == null ? Garments : Prices.At(w.Date);
     public static Dictionary<long, Customer> Customers => _customers ??= Db.Customers();
+    /// <summary>"Card didn't go through" flags, newest first (open and paid).</summary>
+    public static List<CardFlag> CardFlags => _flags ??= Db.CardFlags();
+    /// <summary>The open (unpaid) flags of one customer, newest first.</summary>
+    public static List<CardFlag> OpenFlags(long customerId) => CardFlags.Where(f => f.Open && f.CustomerId == customerId).ToList();
+    static List<CardFlag> _flags;
     public static string Currency => Db.Get("currency");
     public static string ShopName => Db.Get("shop_name") is { Length: > 0 } n ? n.Trim() : "Best Clean";
     /// <summary>The window title. Other books say so, so the two windows are never mixed up.</summary>
@@ -96,6 +101,7 @@ public static class App
     {
         _book = null;
         _customers = null;
+        _flags = null;
         DataChanged?.Invoke();
     }
 

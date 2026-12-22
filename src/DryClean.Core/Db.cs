@@ -44,6 +44,10 @@ CREATE INDEX IF NOT EXISTS ix_rows_week ON sheet_rows(week_id);
 CREATE TABLE IF NOT EXISTS price_changes (
   id INTEGER PRIMARY KEY AUTOINCREMENT, garment_id INTEGER NOT NULL REFERENCES garments(id) ON DELETE CASCADE,
   from_date TEXT NOT NULL, price_credit TEXT NOT NULL, price_cash TEXT NOT NULL, UNIQUE(garment_id, from_date));
+CREATE TABLE IF NOT EXISTS card_flags (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, week_number INTEGER NOT NULL DEFAULT 0, date TEXT NOT NULL,
+  amount TEXT NOT NULL DEFAULT '0', note TEXT NOT NULL DEFAULT '', paid_on TEXT NULL);
+CREATE INDEX IF NOT EXISTS ix_flags_customer ON card_flags(customer_id);
 ");
         if (Scalar<long>(c, "SELECT COUNT(*) FROM garments") == 0) SeedDefaults(c);
     }
@@ -69,7 +73,7 @@ CREATE TABLE IF NOT EXISTS price_changes (
         ["cut_percent"] = "22",
         ["include_responsible"] = "0",
         ["currency"] = "₪",
-        ["tag_layout"] = "sheet",       // "sheet" = A4 page of tags to cut, "label" = one tag per label
+        ["tag_layout"] = "auto",        // "auto" = A4 sized automatically (old "sheet" too), "grid" = fixed A4 grid, "label" = one tag per label
         ["tag_columns"] = "3",
         ["tag_rows"] = "6",
         ["label_width_mm"] = "62",
@@ -276,7 +280,11 @@ CREATE TABLE IF NOT EXISTS price_changes (
     {
         using var c = Open();
         using var tx = c.BeginTransaction();
-        if (oldId.HasValue && oldId.Value != cu.Id) Exec(c, "DELETE FROM customers WHERE id=$id", ("$id", oldId.Value));
+        if (oldId.HasValue && oldId.Value != cu.Id)
+        {
+            Exec(c, "DELETE FROM customers WHERE id=$id", ("$id", oldId.Value));
+            Exec(c, "UPDATE card_flags SET customer_id=$n WHERE customer_id=$o", ("$n", cu.Id), ("$o", oldId.Value));
+        }
         Exec(c, @"INSERT INTO customers(id,name_en,name_he,phone,pay1,pay2,pay3,notes) VALUES($id,$en,$he,$ph,$p1,$p2,$p3,$no)
                   ON CONFLICT(id) DO UPDATE SET name_en=$en,name_he=$he,phone=$ph,pay1=$p1,pay2=$p2,pay3=$p3,notes=$no",
             ("$id", cu.Id), ("$en", cu.NameEn?.Trim() ?? ""), ("$he", cu.NameHe?.Trim() ?? ""), ("$ph", cu.Phone?.Trim() ?? ""),
@@ -289,6 +297,50 @@ CREATE TABLE IF NOT EXISTS price_changes (
     {
         using var c = Open();
         Exec(c, "DELETE FROM customers WHERE id=$id", ("$id", id));
+        Exec(c, "DELETE FROM card_flags WHERE customer_id=$id", ("$id", id));
+    }
+
+    // ------------------------------------------------------------------ cards that didn't go through
+    /// <summary>All flags, newest first (open and paid).</summary>
+    public List<CardFlag> CardFlags()
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, "SELECT id,customer_id,week_number,date,amount,note,paid_on FROM card_flags ORDER BY date DESC, id DESC");
+        using var r = cmd.ExecuteReader();
+        var list = new List<CardFlag>();
+        while (r.Read())
+            list.Add(new CardFlag
+            {
+                Id = r.GetInt64(0), CustomerId = r.GetInt64(1), WeekNumber = r.GetInt32(2),
+                Date = DateTime.ParseExact(r.GetString(3), "yyyy-MM-dd", CultureInfo.InvariantCulture),
+                Amount = decimal.Parse(r.GetString(4), CultureInfo.InvariantCulture), Note = r.GetString(5),
+                PaidOn = r.IsDBNull(6) ? null : DateTime.ParseExact(r.GetString(6), "yyyy-MM-dd", CultureInfo.InvariantCulture),
+            });
+        return list;
+    }
+
+    public long SaveCardFlag(CardFlag f)
+    {
+        using var c = Open();
+        var args = new (string, object)[]
+        {
+            ("$cu", f.CustomerId), ("$wk", f.WeekNumber), ("$d", f.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+            ("$a", f.Amount.ToString(CultureInfo.InvariantCulture)), ("$n", f.Note ?? ""),
+            ("$p", f.PaidOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), ("$id", f.Id),
+        };
+        if (f.Id == 0)
+        {
+            Exec(c, "INSERT INTO card_flags(customer_id,week_number,date,amount,note,paid_on) VALUES($cu,$wk,$d,$a,$n,$p)", args);
+            f.Id = Scalar<long>(c, "SELECT last_insert_rowid()");
+        }
+        else Exec(c, "UPDATE card_flags SET customer_id=$cu,week_number=$wk,date=$d,amount=$a,note=$n,paid_on=$p WHERE id=$id", args);
+        return f.Id;
+    }
+
+    public void DeleteCardFlag(long id)
+    {
+        using var c = Open();
+        Exec(c, "DELETE FROM card_flags WHERE id=$id", ("$id", id));
     }
 
     // ------------------------------------------------------------------ weeks

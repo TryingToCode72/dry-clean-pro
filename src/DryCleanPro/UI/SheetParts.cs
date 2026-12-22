@@ -178,6 +178,7 @@ public class ResponsiblePanel : Panel
         _grid.CurrentCellChanged += (s, e) => CellMoved?.Invoke();
         _grid.SelectionChanged += (s, e) => CellMoved?.Invoke();
         flow.Controls.Add(_grid);
+        _flow = flow;
 
         _total = new Label { AutoSize = false, Width = W, Height = S(24), Font = Theme.BodyBold, ForeColor = Theme.Text, Margin = Pad(0, 0, 0, 2), TextAlign = ContentAlignment.MiddleLeft };
         flow.Controls.Add(_total);
@@ -185,15 +186,40 @@ public class ResponsiblePanel : Panel
         flow.Controls.Add(_more);
         flow.Controls.Add(new Label { Text = "NOTES", Font = Theme.Caption, ForeColor = Theme.Muted, AutoSize = true, Margin = Pad(2, 8, 0, 6) });
         _notes = new TextBox { Multiline = true, Height = S(92), Font = Theme.Body, AccessibleName = Hebrew.Responsible + " notes", PlaceholderText = "Anything to remember for this week", ScrollBars = ScrollBars.Vertical };
-        var nb = Theme.Box(_notes, W);
+        var nb = _notesBox = Theme.Box(_notes, W);
         nb.Margin = new Padding(0);
         flow.Controls.Add(nb);
+        // the edge beside the panel can be dragged: everything inside follows the width
+        Resize += (s, e) => Relayout();
+        VisibleChanged += (s, e) => Relayout();
         _notes.Leave += (s, e) =>
         {
             if (_row == null || _binding || (_row.Notes ?? "") == _notes.Text.Trim()) return;
             _row.Notes = _notes.Text.Trim();
             Save();
         };
+    }
+
+    readonly FlowLayoutPanel _flow;
+    readonly Control _notesBox;
+    int _laidW;
+
+    void Relayout()
+    {
+        if (_flow == null || _notesBox == null) return;
+        // from the panel's own width (set by the edge), the same sum as the first layout: 276 = card padding + content + room for the scroll bar
+        int w = Math.Max(S(160), Width - SystemInformation.VerticalScrollBarWidth - S(36));
+        if (w == _laidW) return;
+        _laidW = w;
+        _flow.SuspendLayout();
+        _grid.Width = w;
+        _grid.Columns[1].Width = w - _grid.Columns[0].Width - 2;
+        _total.Width = w;
+        _more.MaximumSize = new Size(w, 0);
+        _notesBox.Width = w;
+        _notes.Width = w - S(20);
+        _notesBox.Invalidate();
+        _flow.ResumeLayout();
     }
 
     void PaintHeader(object sender, PaintEventArgs e)

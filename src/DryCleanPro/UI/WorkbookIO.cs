@@ -129,6 +129,17 @@ public static class WorkbookIO
         if (prices is { Checked: false }) res.Prices.Clear();
         if (customers is { Checked: false }) res.Customers.Clear();
 
+        // lines whose typed price is higher than their items, where the notes say what's missing: Raf ticks the right ones
+        IReadOnlyList<Garment> PricesOf(Week w) => App.Prices.At(w.Date);
+        var fixes = NoteFixes.Find(res.Weeks, PricesOf);
+        int fixedLines = 0;
+        if (fixes.Count > 0)
+        {
+            using var nf = new NoteFixDialog(fixes, NoteFixes.Unexplained(res.Weeks, PricesOf, fixes), PricesOf);
+            if (nf.ShowDialog(owner) != DialogResult.OK) return false;
+            foreach (var fx in nf.Ticked) { NoteFixes.Apply(fx); fixedLines++; }
+        }
+
         var (nWeeks, nPeriods, skipped) = SheetImport.SaveInto(App.Db, res, replace?.Checked ?? false, out int nCustomers, out int nPrices);
         App.Reload();
         var done = new List<string>();
@@ -136,6 +147,7 @@ public static class WorkbookIO
         if (res.Periods.Count > 0) done.Add($"{nPeriods} Totals sheet{(nPeriods == 1 ? "" : "s")}");
         if (res.Customers.Count > 0) done.Add(N(nCustomers, "customer"));
         if (res.Prices.Count > 0) done.Add(N(nPrices, "price change"));
+        if (fixedLines > 0) done.Add($"{N(fixedLines, "line")} fixed from the notes");
         var msg = "Imported " + (done.Count > 0 ? string.Join(", ", done) : "nothing") + ".";
         if (skipped.Count > 0) msg += "\n\nSkipped:\n" + string.Join("\n", skipped.Take(12)) + (skipped.Count > 12 ? $"\n…and {skipped.Count - 12} more" : "");
         if (res.Messages.Count > 0) msg += "\n\nNotes about the file:\n" + string.Join("\n", res.Messages.Take(8));

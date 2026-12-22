@@ -9,96 +9,115 @@ public static class Reports
     static readonly Color Head = Color.FromArgb(221, 228, 238);
     static readonly Color Tot = Color.FromArgb(238, 242, 247);
 
+    /// <summary>Credit lines print the Hebrew name on file for their ID; IDs without one are listed in missing.</summary>
+    static string HebrewName(OrderRow r, ICollection<string> missing)
+    {
+        if (r.Section != Section.Credit || r.CustomerId is not long id) return r.Name;
+        if (App.Customers.TryGetValue(id, out var c) && !string.IsNullOrWhiteSpace(c.NameHe)) return c.NameHe.Trim();
+        missing.Add(id.ToString(CultureInfo.InvariantCulture));
+        return string.IsNullOrWhiteSpace(r.Name) ? c?.NameEn ?? "" : r.Name;
+    }
+
+    static string HebrewNote(string s) => Hebrew.IsMostlyHebrew(s) ? s.Trim() : "";
+
+    /// <summary>The week summary (סיכום): all in Hebrew, right to left, without the אחראי, with the Hebrew name for each ID
+    /// and only the notes written in Hebrew.</summary>
     public static void WeekSummary(Week w, IWin32Window owner)
     {
         var garments = App.GarmentsFor(w);
         // main garments always; extras (tallit, vest...) only when this week uses them, so the columns stay readable
-        var cols = App.ColumnsFor(w).Where(g => g.IsMain || w.Rows.Any(r => r.Count(g.Id) > 0)).ToList();
+        var cols = App.ColumnsFor(w).Where(g => g.IsMain || w.Rows.Any(r => r.Section != Section.Responsible && r.Count(g.Id) > 0)).ToList();
         bool inc = App.Db.GetBool("include_responsible");
         var s = Calc.Summarize(w, garments, inc);
         string shop = App.Db.Get("shop_name");
-        var doc = new PrintKit.PagedDoc { FooterLeft = $"{shop} · Week {w.Number} · {w.Date:dd/MM/yyyy}" };
+        var he = CultureInfo.GetCultureInfo("he-IL");
+        var doc = new PrintKit.PagedDoc { FooterLeft = $"{shop} · {Hebrew.Week} {w.Number} · {w.Date:dd/MM/yyyy}", Hebrew = true };
         var fH = new Font(PrintKit.Font, 7.5f, FontStyle.Bold);
         var fB = new Font(PrintKit.Font, 8f);
         var fBB = new Font(PrintKit.Font, 8f, FontStyle.Bold);
+        var missing = new SortedSet<string>(Comparer<string>.Create((a, b) => long.Parse(a).CompareTo(long.Parse(b))));
 
-        // column layout: Name | ID/Phone | garments... | Price | Notes
+        // columns from the right: name | ID/phone | garments... | price | notes  (drawn left to right, so reversed)
         int n = cols.Count;
-        var widths = new List<float> { 0.18f, 0.11f };
+        var widths = new List<float> { 0.18f, 0.10f };
         float gw = Math.Min(0.07f, 0.42f / Math.Max(1, n));
         widths.AddRange(Enumerable.Repeat(gw, n));
-        widths.Add(0.10f);
+        widths.Add(0.11f);
         widths.Add(1f - widths.Sum());
-        var W = widths.ToArray();
-        var A = new[] { -1, 0 }.Concat(Enumerable.Repeat(0, n)).Concat(new[] { 1, -1 }).ToArray();
+        var W = Enumerable.Reverse(widths).ToArray();
+        var A = Enumerable.Reverse(new[] { 1, 0 }.Concat(Enumerable.Repeat(0, n)).Concat(new[] { 0, 1 })).ToArray();
+        string[] Rtl(IEnumerable<string> cells) => cells.Reverse().ToArray();
+        string Name(Garment g) => string.IsNullOrWhiteSpace(g.HePlural) ? g.Name : g.HePlural;
+        string Money(decimal v) => App.Money(v);
 
         doc.Add(24, (g, x, y, wd) =>
         {
             using var f1 = new Font(PrintKit.Font, 16f, FontStyle.Bold);
             using var f2 = new Font(PrintKit.Font, 10f);
-            PrintKit.Text(g, $"{shop} — Week {w.Number}", f1, new RectangleF(x, y, wd * 0.7f, 9));
-            PrintKit.Text(g, Hebrew.WithGod, f2, new RectangleF(x + wd * 0.7f, y, wd * 0.3f, 6), 1);
-            PrintKit.Text(g, w.Date.ToString("dddd dd/MM/yyyy", CultureInfo.GetCultureInfo("en-GB")), f2, new RectangleF(x, y + 10, wd * 0.5f, 6), -1, Brushes.DimGray);
-            PrintKit.Text(g, w.HebrewDate, f2, new RectangleF(x + wd * 0.5f, y + 10, wd * 0.5f, 6), 1, Brushes.DimGray);
+            PrintKit.Text(g, Hebrew.WithGod, f2, new RectangleF(x, y, wd * 0.3f, 6), -1);
+            PrintKit.Text(g, $"סיכום {Hebrew.Week} {w.Number} — {shop}", f1, new RectangleF(x + wd * 0.3f, y, wd * 0.7f, 9), 1);
+            PrintKit.Text(g, w.Date.ToString("dddd dd/MM/yyyy", he), f2, new RectangleF(x + wd * 0.5f, y + 10, wd * 0.5f, 6), 1, Brushes.DimGray);
+            PrintKit.Text(g, w.HebrewDate, f2, new RectangleF(x, y + 10, wd * 0.5f, 6), -1, Brushes.DimGray);
         });
 
         void Table(Section sec)
         {
             var rows = w.Rows.Where(r => r.Section == sec && !r.IsEmpty).OrderBy(r => r.Position).ToList();
-            string title = sec switch { Section.Credit => "Credit", Section.Cash => "Cash", _ => Hebrew.Responsible };
-            var header = new[] { title, sec == Section.Responsible ? "" : "ID/Phone" }.Concat(cols.Select(c => c.Name)).Concat(new[] { "Price", "Notes" }).ToArray();
+            string title = sec == Section.Credit ? Hebrew.Credit : Hebrew.Cash;
+            var header = Rtl(new[] { title, sec == Section.Credit ? "מס׳" : "טלפון" }.Concat(cols.Select(Name)).Concat(new[] { "מחיר", "הערות" }));
             doc.Add(7, (g, x, y, wd) => PrintKit.Row(g, x, y + 1, wd, 6, header, W, A, fH, Head));
             foreach (var r in rows)
             {
-                var cells = new[] { r.Name, sec == Section.Responsible ? "" : r.IdPhone }
+                var cells = Rtl(new[] { HebrewName(r, missing), r.IdPhone }
                     .Concat(cols.Select(c => r.Count(c.Id) == 0 ? "" : r.Count(c.Id).ToString()))
-                    .Concat(new[] { App.Money(Calc.Price(r, garments)) + (Calc.HasManualPrice(r, garments) ? " *" : ""), r.Notes }).ToArray();
+                    .Concat(new[] { Money(Calc.Price(r, garments)) + (Calc.HasManualPrice(r, garments) ? " *" : ""), HebrewNote(r.Notes) }));
                 doc.Add(6, (g, x, y, wd) => PrintKit.Row(g, x, y, wd, 6, cells, W, A, fB));
             }
-            if (rows.Count == 0) doc.Add(6, (g, x, y, wd) => PrintKit.Row(g, x, y, wd, 6, new[] { "—" }, new[] { 1f }, new[] { -1 }, fB));
-            if (sec != Section.Responsible)
-            {
-                var t = s.For(sec);
-                var tot = new[] { "Total", "" }.Concat(cols.Select(c => t.Count(c.Id).ToString())).Concat(new[] { App.Money(t.Price), $"{t.Orders} order{(t.Orders == 1 ? "" : "s")}, {t.Pieces} piece{(t.Pieces == 1 ? "" : "s")}" }).ToArray();
-                doc.Add(6, (g, x, y, wd) => PrintKit.Row(g, x, y, wd, 6, tot, W, A, fBB, Tot, topRule: true));
-            }
+            if (rows.Count == 0) doc.Add(6, (g, x, y, wd) => PrintKit.Row(g, x, y, wd, 6, new[] { "—" }, new[] { 1f }, new[] { 1 }, fB));
+            var t = s.For(sec);
+            var tot = Rtl(new[] { Hebrew.Total, "" }.Concat(cols.Select(c => t.Count(c.Id).ToString())).Concat(new[] { Money(t.Price), $"{Hebrew.Orders(t.Orders)}, {Hebrew.Pieces(t.Pieces)}" }));
+            doc.Add(6, (g, x, y, wd) => PrintKit.Row(g, x, y, wd, 6, tot, W, A, fBB, Tot, topRule: true));
             doc.Add(5, (g, x, y, wd) => { });
         }
         Table(Section.Credit);
         Table(Section.Cash);
-        Table(Section.Responsible);
 
-        var totals = new[] { "Totals", "" }.Concat(cols.Select(c => s.All.Count(c.Id).ToString())).Concat(new[] { App.Money(s.All.Price), "" }).ToArray();
-        var mult = new[] { "Multiplier", "" }.Concat(cols.Select(c => s.All.MultiplierFor(c.Id).ToString("#,0.##", CultureInfo.InvariantCulture))).Concat(new[] { App.Money(s.All.MultiplierSum), "" }).ToArray();
+        var totals = Rtl(new[] { "סה״כ כללי", "" }.Concat(cols.Select(c => s.All.Count(c.Id).ToString())).Concat(new[] { Money(s.All.Price), "" }));
+        var mult = Rtl(new[] { "מכפיל", "" }.Concat(cols.Select(c => s.All.MultiplierFor(c.Id).ToString("#,0.##", CultureInfo.InvariantCulture))).Concat(new[] { Money(s.All.MultiplierSum), "" }));
         doc.Add(6, (g, x, y, wd) => PrintKit.Row(g, x, y, wd, 6, totals, W, A, fBB, Tot, topRule: true));
         doc.Add(10, (g, x, y, wd) => PrintKit.Row(g, x, y, wd, 6, mult, W, A, fB, Tot));
 
+        string justifiedNote = HebrewNote(w.JustifiedNote), weekNotes = HebrewNote(w.Notes);
         doc.Add(44, (g, x, y, wd) =>
         {
-            float bx = x + wd - 85, bw = 85;
+            // the figures box sits at the left (the end of a Hebrew line), notes on the right
+            float bx = x, bw = 85;
             var lines = new (string, string, bool)[]
             {
-                ("Discrepancy", App.Money(s.Discrepancy), false),
-                ("Justified discrepancy" + (string.IsNullOrWhiteSpace(w.JustifiedNote) ? "" : $" ({w.JustifiedNote})"), App.Money(s.Justified), false),
-                ("Sum", App.Money(s.Unexplained), false),
-                ("Total", App.Money(s.Total), true),
+                ("פער", Money(s.Discrepancy), false),
+                ("פער מוצדק" + (justifiedNote.Length == 0 ? "" : $" ({justifiedNote})"), Money(s.Justified), false),
+                ("פער לא מוסבר", Money(s.Unexplained), false),
+                (Hebrew.Total, Money(s.Total), true),
             };
             float yy = y;
             foreach (var (l, v, bold) in lines)
             {
                 var f = bold ? fBB : fB;
                 if (bold) using (var b = new SolidBrush(Tot)) g.FillRectangle(b, bx, yy, bw, 6.5f);
-                PrintKit.Text(g, l, f, new RectangleF(bx + 2, yy, bw - 34, 6.5f));
-                PrintKit.Text(g, v, f, new RectangleF(bx + bw - 34, yy, 32, 6.5f), 1);
+                PrintKit.Text(g, l, f, new RectangleF(bx + 34, yy, bw - 36, 6.5f), 1);
+                PrintKit.Text(g, v, f, new RectangleF(bx + 2, yy, 32, 6.5f), -1);
                 g.DrawLine(Pens.Gainsboro, bx, yy + 6.5f, bx + bw, yy + 6.5f);
                 yy += 6.5f;
             }
-            if (w.Rows.Any(r => Calc.HasManualPrice(r, garments)))
-                PrintKit.Text(g, "* price typed by hand", fB, new RectangleF(x, y, 80, 6), -1, Brushes.DimGray);
-            if (!string.IsNullOrWhiteSpace(w.Notes))
-                PrintKit.Text(g, "Notes: " + w.Notes, fB, new RectangleF(x, y + 8, wd - 95, 30), -1, Brushes.Black, wrap: true);
+            if (w.Rows.Any(r => r.Section != Section.Responsible && Calc.HasManualPrice(r, garments)))
+                PrintKit.Text(g, "* מחיר שהוקלד ידנית", fB, new RectangleF(x + wd - 80, y, 80, 6), 1, Brushes.DimGray);
+            if (weekNotes.Length > 0)
+                PrintKit.Text(g, "הערות: " + weekNotes, fB, new RectangleF(x + 95, y + 8, wd - 95, 30), 1, Brushes.Black, wrap: true);
         });
         PrintKit.Preview(doc.Build($"Week {w.Number}"), "report_printer", owner);
+        // the names are looked up while the pages are drawn, so this is known once the preview closes
+        if (missing.Count > 0 && owner is Control oc && oc.FindForm() is Form form)
+            UI.Toast.Show(form, $"No Hebrew name on file for ID {string.Join(", ", missing)}: those lines used the name on the sheet");
     }
 
     /// <summary>Like a "Totals a-b" sheet: a card row and a cash row per week, then totals and what was received.</summary>

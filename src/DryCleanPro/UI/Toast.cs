@@ -45,10 +45,14 @@ public static class Toast
             Theme.Shadow(g, r, S(12f), (int)(20 * Opacity));
             using (var path = Theme.Rounded(r, S(12f)))
             using (var b = new SolidBrush(Color.FromArgb(a, 9, 33, 43))) g.FillPath(b, path);
-            // coloured pip on the left
-            var pip = new RectangleF(r.X + S(16f), r.Y + r.Height / 2 - S(6f), S(12f), S(12f));
-            using (var pb = _error ? (Brush)new SolidBrush(Color.FromArgb(a, Theme.Danger)) : Theme.Gradient(pip, Color.FromArgb(a, 52, 211, 153), Color.FromArgb(a, 16, 185, 129)))
+            // pip on the left with a mark inside: ✓ done, ! problem (not only a colour)
+            var pip = new RectangleF(r.X + S(13f), r.Y + r.Height / 2 - S(9f), S(18f), S(18f));
+            using (var pb = _error ? (Brush)new SolidBrush(Color.FromArgb(a, Theme.Mix(Theme.Danger, Color.White, 0.3f))) : Theme.Gradient(pip, Color.FromArgb(a, Theme.AccentBright), Color.FromArgb(a, Theme.Accent)))
                 g.FillEllipse(pb, pip);
+            if (_error)
+                TextRenderer.DrawText(g, "!", Theme.BodyBold, Rectangle.Round(pip), Color.FromArgb(a, Color.White), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            else
+                Icons.Draw(g, "check", RectangleF.Inflate(pip, -S(4f), -S(4f)), Color.FromArgb(a, Color.White), 2f);
             TextRenderer.DrawText(g, Text, Font, new Rectangle((int)r.X + S(38), (int)r.Y, (int)r.Width - S(44), (int)r.Height),
                 Theme.Mix(Color.FromArgb(9, 33, 43), Color.White, Opacity), TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }

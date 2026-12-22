@@ -85,6 +85,8 @@ public static class PrintKit
     {
         readonly List<(float h, Action<Graphics, float, float, float> draw)> _blocks = new();
         public string FooterLeft { get; set; } = "";
+        /// <summary>Hebrew page: the footer reads right to left, in Hebrew.</summary>
+        public bool Hebrew { get; set; }
         public void Add(float heightMm, Action<Graphics, float, float, float> draw) => _blocks.Add((heightMm, draw)); // (g, x, y, width)
 
         public PrintDocument Build(string name, bool landscape = false)
@@ -111,8 +113,16 @@ public static class PrintKit
                 }
                 using var ff = new System.Drawing.Font(Font, 7.5f);
                 g.DrawLine(Pens.Gainsboro, x, ph - 12, x + w, ph - 12);
-                Text(g, FooterLeft, ff, new RectangleF(x, ph - 11.5f, w / 2, 5), -1, Brushes.Gray);
-                Text(g, $"Page {page}  ·  printed {DateTime.Now:dd/MM/yyyy HH:mm}", ff, new RectangleF(x + w / 2, ph - 11.5f, w / 2, 5), 1, Brushes.Gray);
+                if (Hebrew)
+                {
+                    Text(g, FooterLeft, ff, new RectangleF(x + w / 2, ph - 11.5f, w / 2, 5), 1, Brushes.Gray);
+                    Text(g, $"עמוד {page}  ·  הודפס {DateTime.Now:dd/MM/yyyy HH:mm}", ff, new RectangleF(x, ph - 11.5f, w / 2, 5), -1, Brushes.Gray);
+                }
+                else
+                {
+                    Text(g, FooterLeft, ff, new RectangleF(x, ph - 11.5f, w / 2, 5), -1, Brushes.Gray);
+                    Text(g, $"Page {page}  ·  printed {DateTime.Now:dd/MM/yyyy HH:mm}", ff, new RectangleF(x + w / 2, ph - 11.5f, w / 2, 5), 1, Brushes.Gray);
+                }
                 e.HasMorePages = next < _blocks.Count;
             };
             return doc;

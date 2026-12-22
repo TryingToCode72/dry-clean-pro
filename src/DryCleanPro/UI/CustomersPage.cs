@@ -11,6 +11,8 @@ public class CustomersPage : Page
     readonly Toggle _showInfo;
     readonly Label _count;
     readonly EmptyState _empty;
+    readonly FlagsPanel _flags;
+    HashSet<long> _flagged = new();
     List<Customer> _rows = new();
     public override string Title => "Customers";
     public override string Subtitle => "Everyone on file, from Personal Info Main";
@@ -63,9 +65,14 @@ public class CustomersPage : Page
 
         _count = Theme.Label("", Theme.Small, Theme.Muted);
         _count.Dock = DockStyle.Bottom; _count.AutoSize = false; _count.Height = S(26);
+        // "Card didn't go through" list on the right; the edge between it and the list can be dragged
+        _flags = new FlagsPanel { Dock = DockStyle.Right, Width = S(330) };
+        _flags.ShowCustomer += id => { _search.Text = id.ToString(); _grid.Focus(); };
         Controls.Add(card);
+        Controls.Add(_flags);
         Controls.Add(_count);
         Controls.Add(bar);
+        Edge.Attach(_flags, "customers.flags", S(330), S(250), S(520), S(10));
 
         _search.TextChanged += (s, e) => Fill();
         _showInfo.CheckedChanged += (s, e) =>
@@ -96,9 +103,20 @@ public class CustomersPage : Page
         _grid.MouseUp += (s, e) =>
         {
             if (e.Button != MouseButtons.Right || _grid.CurrentCell == null) return;
-            Menus.ShowAt(_grid, Cursor.Position, new[] { new Menus.Item("Delete customer", "trash", "Ctrl+Del", DeleteSelected, Danger: true) });
+            int r = _grid.CurrentCell.RowIndex;
+            if (r < 0 || r >= _rows.Count) return;
+            var cust = _rows[r];
+            Menus.ShowAt(_grid, Cursor.Position, new[]
+            {
+                new Menus.Item("Card didn't go through…", "alert", null, () => CardFlagUi.Add(FindForm(), cust.Id)),
+                new Menus.Item("", Separator: true),
+                new Menus.Item("Delete customer", "trash", "Ctrl+Del", DeleteSelected, Danger: true),
+            });
         };
         _grid.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete && e.Control) { DeleteSelected(); e.Handled = true; } };
+        _grid.CellPainting += PaintFlag;
+        App.DataChanged += FlagsChanged;
+        Disposed += (s, e) => App.DataChanged -= FlagsChanged;
         ApplyInfoVisibility();
     }
 
@@ -120,8 +138,32 @@ public class CustomersPage : Page
 
     public override void OnShown() => Fill();
 
+    void FlagsChanged()
+    {
+        if (IsDisposed) return;
+        var now = App.CardFlags.Where(f => f.Open).Select(f => f.CustomerId).ToHashSet();
+        if (!now.SetEquals(_flagged)) { _flagged = now; _grid.Invalidate(); }
+    }
+
+    // a flagged customer gets a "● card" tag at the end of the name: words and a symbol, not just a colour
+    void PaintFlag(object sender, DataGridViewCellPaintingEventArgs e)
+    {
+        if (e.RowIndex < 0 || e.RowIndex >= _rows.Count || e.ColumnIndex != (int)C.En || !_flagged.Contains(_rows[e.RowIndex].Id)) return;
+        e.Paint(e.CellBounds, DataGridViewPaintParts.All);
+        var g = e.Graphics;
+        const string tag = "● card";
+        var sz = TextRenderer.MeasureText(tag, Theme.Caption);
+        var r = new Rectangle(e.CellBounds.Right - sz.Width - S(16), e.CellBounds.Y + (e.CellBounds.Height - S(20)) / 2, sz.Width + S(10), S(20));
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using (var p = Theme.Rounded(r, S(10f)))
+        using (var b = new SolidBrush(Theme.Mix(Theme.Danger, Color.White, 0.86f))) g.FillPath(b, p);
+        TextRenderer.DrawText(g, tag, Theme.Caption, r, Theme.Danger, TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        e.Handled = true;
+    }
+
     void Fill()
     {
+        _flagged = App.CardFlags.Where(f => f.Open).Select(f => f.CustomerId).ToHashSet();
         var q = _search.Text.Trim().ToLowerInvariant();
         _rows = App.Customers.Values.OrderBy(c => c.Id)
             .Where(c => q.Length == 0 || c.Id.ToString() == q || (c.NameEn ?? "").ToLowerInvariant().Contains(q) || (c.NameHe ?? "").Contains(q) || (c.Phone ?? "").Contains(q))

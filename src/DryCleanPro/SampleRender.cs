@@ -39,7 +39,17 @@ static class SampleRender
         w = db.GetWeek(w.Id);
         db.SavePeriod(new Period { Name = "Totals 15-15", FromWeek = 15, ToWeek = 15, Received = 100 });
 
-        TagPrinter.Print(TagBuilder.Build(w, App.ColumnsFor(w), App.Customers, App.Currency), null);
+        var tags = TagBuilder.Build(w, App.ColumnsFor(w), App.Customers, App.Currency);
+        var marker = tags.LastOrDefault(t => t.IsResponsibleMarker);
+        marker?.Summary.AddRange(TagBuilder.SummaryLines(w, Calc.Summarize(w, App.GarmentsFor(w), App.Db.GetBool("include_responsible")), App.Currency));
+        TagPrinter.Print(tags, null);
+        // a big run too: 31 tags on A4 go 16 + 15, all the same size
+        var orders = tags.Where(t => !t.IsResponsibleMarker).ToList();
+        var many = Enumerable.Range(0, 30).Select(i => orders[i % orders.Count]).ToList();
+        if (marker != null) many.Add(marker);
+        foreach (var f in Directory.GetFiles(outDir, "Tags-*.png")) File.Move(f, f.Replace("Tags-", "Tags (week 15)-"), true);
+        TagPrinter.Print(many, null);
+        foreach (var f in Directory.GetFiles(outDir, "Tags-*.png")) File.Move(f, f.Replace("Tags-", "Tags (31 tags)-"), true);
         File.WriteAllText(Path.Combine(outDir, "tags.txt"), TagBuilder.ToText(TagBuilder.Build(w, App.ColumnsFor(w), App.Customers, App.Currency)));
         Reports.WeekSummary(w, null);
         Reports.PeriodStatement(db.Periods().First(), db.AllWeeks(), null);

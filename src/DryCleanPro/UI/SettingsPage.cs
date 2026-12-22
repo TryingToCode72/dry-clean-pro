@@ -141,15 +141,15 @@ public class SettingsPage : Page
         stack.Controls.Add(biz.Root);
 
         // look
-        var look = new Group("panel", "Look", "Colours that are easier to tell apart.");
+        var look = new Group("panel", "Look", "Colours are chosen so red-green colour-blind people can tell them apart, and figures carry ▲ ▼ ● symbols.");
         _colorBlind = new Toggle();
         var cbRow = new FlowLayoutPanel { AutoSize = false, Size = Sz(420, 28), WrapContents = false, BackColor = Color.White, Margin = new Padding(0) };
         cbRow.Controls.Add(_colorBlind);
-        var cbText = Theme.Label("Colour-blind friendly colours", Theme.Body, Theme.Text); cbText.Margin = Pad(8, 3, 0, 0);
+        var cbText = Theme.Label("Stronger colour-blind colours", Theme.Body, Theme.Text); cbText.Margin = Pad(8, 3, 0, 0);
         cbText.Click += (s, e) => _colorBlind.Checked = !_colorBlind.Checked;
         cbRow.Controls.Add(cbText);
-        look.Field("Colours", cbRow, "For red-green colour blindness: blue and orange instead of green and red, darker text and lines, " +
-            "and a symbol next to coloured figures (▲ ok, ▼ problem, ● to check). Applies when you save.");
+        look.Field("Colours", cbRow, "The normal colours already avoid green against red, and every coloured figure has a symbol " +
+            "(▲ ok, ▼ problem, ● to check). This makes them deeper, with darker text and lines. Applies when you save.");
         look.Block(new PalettePreview(CardW - S(54)));
         stack.Controls.Add(look.Root);
 
@@ -178,8 +178,8 @@ public class SettingsPage : Page
         // tags
         var tags = new Group("tag", "Tags", "How the tags are laid out. Check a print preview after changing these.");
         _layout = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(260), Font = Theme.Body };
-        _layout.Items.AddRange(new object[] { "A4 sheet of tags to cut out", "One tag per label (label printer)" });
-        tags.Field("Print tags on", _layout);
+        _layout.Items.AddRange(new object[] { "A4, sized automatically", "A4, fixed grid (below)", "One tag per label (label printer)" });
+        tags.Field("Print tags on", _layout, "Automatic: the biggest tags and text that fit, up to 30 a page; more are split evenly over pages (31 = 16 + 15).");
         _cols = Num(1, 6); _rows = Num(1, 12);
         tags.Field("Tags across (A4)", _cols);
         tags.Field("Tags down (A4)", _rows);
@@ -187,7 +187,7 @@ public class SettingsPage : Page
         tags.Field("Label width (mm)", _lw);
         tags.Field("Label height (mm)", _lh);
         _font = Num(6, 24);
-        tags.Field("Text size (pt)", _font, "Text shrinks by itself if a tag is too full.");
+        tags.Field("Text size (pt)", _font, "For the fixed grid and labels. Text shrinks by itself if a tag is too full.");
         stack.Controls.Add(tags.Root);
 
         // printers
@@ -204,6 +204,9 @@ public class SettingsPage : Page
         sheet.Field("Cash lines", _blankCash);
         sheet.Field("Column widths", ActionRow(("restore", "Reset column widths", () => { SheetColumns.Reset(); Toast.Show(FindForm(), "Column widths reset"); })),
             "Drag a column's edge on the sheet to change its width. It is remembered.");
+        sheet.Field("Section sizes", ActionRow(("restore", "Reset section sizes", () => { Edge.Reset(); Toast.Show(FindForm(), "Section sizes reset on every page"); })),
+            "Drag the edge between two sections (the sheet and אחראי, the Books lists, Customers and its card list) to resize them. " +
+            "Sizes are remembered; double-click an edge to put that one back.");
         stack.Controls.Add(sheet.Root);
 
         // data
@@ -323,7 +326,7 @@ public class SettingsPage : Page
         _cut.Value = Clamp(_cut, db.GetDecimal("cut_percent"));
         _incResp.Checked = db.GetBool("include_responsible");
         _colorBlind.Checked = db.GetBool("colorblind");
-        _layout.SelectedIndex = db.Get("tag_layout") == "label" ? 1 : 0;
+        _layout.SelectedIndex = db.Get("tag_layout") switch { "label" => 2, "grid" => 1, _ => 0 };
         _cols.Value = Clamp(_cols, db.GetDecimal("tag_columns"));
         _rows.Value = Clamp(_rows, db.GetDecimal("tag_rows"));
         _lw.Value = Clamp(_lw, db.GetDecimal("label_width_mm"));
@@ -345,7 +348,7 @@ public class SettingsPage : Page
         db.Set("shop_name", _shop.Text.Trim());
         db.Set("cut_percent", N(_cut));
         db.Set("include_responsible", _incResp.Checked ? "1" : "0");
-        db.Set("tag_layout", _layout.SelectedIndex == 1 ? "label" : "sheet");
+        db.Set("tag_layout", _layout.SelectedIndex switch { 2 => "label", 1 => "grid", _ => "auto" });
         db.Set("tag_columns", N(_cols));
         db.Set("tag_rows", N(_rows));
         db.Set("label_width_mm", N(_lw));
@@ -577,12 +580,12 @@ sealed class PalettePreview : Control
         {
             var sw = Theme.Swatches(cb);
             bool current = cb == Theme.ColorBlind;
-            TextRenderer.DrawText(g, cb ? "Colour-blind friendly" : "Standard", current ? Theme.BodyBold : Theme.Body, new Rectangle(0, y, S(170), S(40)),
+            TextRenderer.DrawText(g, cb ? "Stronger" : "Normal", current ? Theme.BodyBold : Theme.Body, new Rectangle(0, y, S(170), S(40)),
                 current ? Theme.Text : Theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             int x = S(176);
-            foreach (var (text, color, sym) in new[] { ("Paid", sw.success, "▲ "), ("Not settled", sw.warning, "● "), ("Unexplained", sw.danger, "▼ "), ("Typed price", sw.manualInk, "") })
+            foreach (var (text, color, sym) in new[] { ("Paid", sw.success, "▲ "), ("Not settled", sw.warning, "● "), ("Unexplained", sw.danger, "▼ "), ("Typed price", sw.manualInk, "● ") })
             {
-                var label = (cb ? sym : "") + text;
+                var label = sym + text;
                 int w = TextRenderer.MeasureText(label, Theme.BodyBold).Width + S(22);
                 var r = new Rectangle(x, y + S(6), w, S(28));
                 using (var p = Theme.Rounded(r, S(8f)))
