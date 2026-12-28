@@ -77,7 +77,15 @@ fuller prompts, whose "assumption" lines Raf hasn't confirmed), all done in the 
    on every page, dialog, chart and printout; the existing setting stays for the stronger version.
 9. [x] Tested on a fresh install and the demo books under Wine at 100 %, 1366 px and 150 %; 1.3.0 features rechecked; self-scored 9/10.
 
-Next batch: (empty, add Raf's requests here)
+Batch 5 (Raf's list, collecting; not commanded yet):
+1. [ ] Kiosk mode for self service, full screen, with a nice progress bar so the customer knows how much is left. Steps:
+   (a) first page asks card or cash; (b) then the customer's name; if card, find his ID as he types, or have him add his
+   card info; (c) he selects his items; (d) instruct him to write his name on a tag and put it in the bag with his clothing;
+   (e) wish him a nice day. "Make it work well." Raf's words (2026-12-28): "add a kiosk mode to dry cleaning for self service.
+   the first page asks for card or cash, then for name and if card then find his id as he inputs or make him add his card info,
+   then have him select items, then instruct him to write his name on a tag and put it in the bag with his clothing, then wish
+   him a nice day. Make this all in full screen mode. Make it work well and with nice progress bar so he knows how much is left"
+
 
 ## Decisions and gotchas
 - Menus are drawn by the app (UI/Menus.cs PopupMenu), not ToolStrip/ContextMenuStrip: with DpiUnawareGdiScaled, ToolStrip's
